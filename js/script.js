@@ -408,7 +408,7 @@
     }
 
     // ============================================================
-    // PRODUCT CAROUSEL
+    // PRODUCT CAROUSEL (Fixed: Does not hijack button clicks)
     // ============================================================
 
     function initProductSlider() {
@@ -416,20 +416,25 @@
         const section = document.querySelector(".products-carousel");
         if (!slider || !section) return;
 
-        const cards = Array.from(slider.querySelectorAll(".product-card"));
-        if (cards.length <= 1) return;
+        if (slider.dataset.sliderBound === "true") {
+            slider._resetSlider?.();
+            return;
+        }
+        slider.dataset.sliderBound = "true";
 
         let currentX = 0;
         let startX = 0;
         let startPosition = 0;
-        let isDragging = false;
+        let isPointerDown = false;
+        let hasDragged = false;
+        let suppressNextClick = false;
         let pointerId = null;
         let wheelLocked = false;
 
         slider.style.touchAction = "pan-y";
 
         function getStep() {
-            const firstCard = cards[0];
+            const firstCard = slider.querySelector(".product-card");
             if (!firstCard) return 0;
             const cardWidth = firstCard.getBoundingClientRect().width;
             const styles = window.getComputedStyle(slider);
@@ -485,19 +490,38 @@
 
         slider.addEventListener("pointerdown", (event) => {
             if (event.pointerType === "mouse" && event.button !== 0) return;
-            isDragging = true;
+
+            // Cart / Wishlist buttons par click ko bilkul mat roko
+            if (
+                event.target.closest(
+                    "button, [data-add-to-cart], [data-favorite], .fav-icon, .cart-add-btn, input, select, textarea"
+                )
+            ) {
+                return;
+            }
+
+            isPointerDown = true;
+            hasDragged = false;
             pointerId = event.pointerId;
             startX = event.clientX;
             startPosition = currentX;
-            slider.style.transition = "none";
-            try {
-                slider.setPointerCapture(pointerId);
-            } catch {}
         });
 
         slider.addEventListener("pointermove", (event) => {
-            if (!isDragging || event.pointerId !== pointerId) return;
+            if (!isPointerDown || event.pointerId !== pointerId) return;
+
             const movement = event.clientX - startX;
+
+            // Sirf 8px se zyada drag hone par hi pointer capture karo
+            if (!hasDragged) {
+                if (Math.abs(movement) < 8) return;
+                hasDragged = true;
+                slider.style.transition = "none";
+                try {
+                    slider.setPointerCapture(pointerId);
+                } catch {}
+            }
+
             let newPosition = startPosition + movement;
             const max = getMaxPosition();
 
@@ -512,30 +536,49 @@
         });
 
         function finishDrag(event) {
-            if (!isDragging || event.pointerId !== pointerId) return;
-            isDragging = false;
-            const movement = currentX - startPosition;
+            if (!isPointerDown || event.pointerId !== pointerId) return;
 
-            if (Math.abs(movement) >= 50) {
-                snapToCard(movement < 0 ? "next" : "previous");
-            } else {
-                setPosition(startPosition);
+            isPointerDown = false;
+            const didDrag = hasDragged;
+            hasDragged = false;
+
+            if (didDrag) {
+                const movement = currentX - startPosition;
+                if (Math.abs(movement) >= 50) {
+                    snapToCard(movement < 0 ? "next" : "previous");
+                } else {
+                    setPosition(startPosition);
+                }
+
+                suppressNextClick = true;
+                setTimeout(() => {
+                    suppressNextClick = false;
+                }, 80);
             }
+
             pointerId = null;
         }
 
         slider.addEventListener("pointerup", finishDrag);
         slider.addEventListener("pointercancel", finishDrag);
 
-        slider.querySelectorAll("img").forEach((img) => {
-            img.draggable = false;
-        });
+        slider.addEventListener(
+            "click",
+            (event) => {
+                if (suppressNextClick) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+            },
+            true
+        );
 
         window.addEventListener("resize", () => {
             const max = getMaxPosition();
             if (Math.abs(currentX) > max) setPosition(-max, false);
         });
 
+        slider._resetSlider = () => setPosition(0, false);
         setPosition(0, false);
     }
 
@@ -785,22 +828,31 @@
         `;
     }
 
-    function bindProductActions() {
-        document.querySelectorAll("[data-add-to-cart]").forEach((button) => {
-            button.onclick = async (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                await addProductToCart(button.dataset.addToCart);
-            };
-        });
+    function bindGlobalProductDelegation() {
+        if (document.body.dataset.jhProductClicksBound === "true") return;
+        document.body.dataset.jhProductClicksBound = "true";
 
-        document.querySelectorAll("[data-favorite]").forEach((button) => {
-            button.onclick = (event) => {
+        document.addEventListener("click", async (event) => {
+            const addBtn = event.target.closest("[data-add-to-cart]");
+            if (addBtn) {
                 event.preventDefault();
                 event.stopPropagation();
-                toggleWishlist(button.dataset.favorite, button);
-            };
+                if (addBtn.disabled) return;
+                await addProductToCart(addBtn.dataset.addToCart);
+                return;
+            }
+
+            const favBtn = event.target.closest("[data-favorite]");
+            if (favBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                await toggleWishlist(favBtn.dataset.favorite, favBtn);
+            }
         });
+    }
+
+    function bindProductActions() {
+        bindGlobalProductDelegation();
 
         document.querySelectorAll("[data-product-image]").forEach((image) => {
             image.onerror = () => {
@@ -1512,12 +1564,14 @@
         ensureCartDrawer();
         renderCart();
         bindCartButtons();
+        bindGlobalProductDelegation();
 
         window.addProductToCart = addProductToCart;
+        window.toggleWishlist = toggleWishlist;
         window.openJoharCart = openCart;
         window.closeJoharCart = closeCart;
     }
-
+    
     // ============================================================
     // CUSTOM POPUP SYSTEM (Supports preset keys or direct image paths)
     // ============================================================
