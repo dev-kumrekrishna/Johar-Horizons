@@ -16,55 +16,50 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="Johar Horizons">
-    <link rel="apple-touch-icon" href="./assets/logos/JH-Logo-White-192x192.png">
+    <link rel="apple-touch-icon" href="./assets/logos/JH-Logo-V2-192x192.png">
 </head>
 <body>
     <header class="header">
-        <div class="header-brand" href="index.html">
-            <div><img src="assets/logos/JH-Logo-V2-White.png" class="mini-logo"></div>
-            <span style="font-weight: bold;">JOHAR <b>HORIZONS
-            
-            </b></span>
+        <div class="header-brand" onclick="location.href='index.html'" style="cursor: pointer;">
+            <div><img src="assets/logos/JH-Logo-V2-White.png" class="mini-logo" alt="Johar Horizons"></div>
+            <span style="font-weight: bold;">JOHAR <b>HORIZONS</b></span>
         </div>
-        
+
         <nav class="header-nav" id="navMenu">
-    <!-- Mobile Profile Block -->
-<div id="mobileAuthBlock" class="mobile-user-profile" style="display: none; flex-direction: column; gap: 10px;">
-    <div style="display: flex; align-items: center; gap: 15px;">
-        <img src="" id="mobilePfp" class="user-pfp" alt="User" style="width: 45px; height: 45px; border-radius: 50%;">
-        <div class="user-info" style="text-align: left;">
-            <h4 id="mobileUserName" style="margin: 0; color: var(--green);">Loading...</h4>
-            <p id="mobileEmail" style="font-size: 0.75rem; color: var(--muted); margin: 0;"></p>
-        </div>
-    </div>
-    
-    <!-- Action Links -->
-<div style="display: flex; flex-direction: row; gap: 8px; margin-top: 10px; width: 100%;">
-    <a href="profile.html" class="btn btn-outline" style="flex: 1; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; padding: 0 8px; white-space: nowrap;">
-        <i class="ri-user-settings-line"></i> Manage
-    </a>
-    <a href="profile.html#my-orders" class="btn btn-outline" style="flex: 1; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; padding: 0 8px; white-space: nowrap;">
-        <i class="ri-box-3-line"></i> Orders
-    </a>
-</div>
+            <!-- Mobile Profile Block -->
+            <div id="mobileAuthBlock" class="mobile-user-profile" style="display: none; flex-direction: column; gap: 10px;">
+                <div style="display: flex; align-items: center; gap: 15px;">
+                    <img src="assets/logos/JH-Logo-V2-White.png" id="mobilePfp" class="user-pfp" alt="User" style="width: 45px; height: 45px; border-radius: 50%; object-fit: cover;">
+                    <div class="user-info" style="text-align: left;">
+                        <h4 id="mobileUserName" style="margin: 0; color: var(--green);">Loading...</h4>
+                        <p id="mobileEmail" style="font-size: 0.75rem; color: var(--muted); margin: 0;"></p>
+                    </div>
+                </div>
+                <div style="display: flex; flex-direction: row; gap: 8px; margin-top: 10px; width: 100%;">
+                    <a href="profile.html" class="btn btn-outline" style="flex: 1; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; padding: 0 8px; white-space: nowrap;">
+                        <i class="ri-user-settings-line"></i> Manage
+                    </a>
+                    <a href="profile.html#my-orders" class="btn btn-outline" style="flex: 1; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; padding: 0 8px; white-space: nowrap;">
+                        <i class="ri-box-3-line"></i> Orders
+                    </a>
+                </div>
+            </div>
 
-    <a href="index.html">Home</a>
-    <a href="products.html">Products</a>
-    <a href="labs.html" class="nav-link menu-item">Apps &amp; Tools</a>
-    <a href="about.html">About</a>
-    <a href="index.html#contact">Contact</a>
-    <a href="auth.html" id="navLoginLink">Login / Sign Up</a>
-    
-    <!-- Naya Script Studio Bubble Capsule -->
-    <a href="https://joharscriptstudio.netlify.app/index.html" class="script-studio-bubble" target="_blank">
-        Explore Script Studio <i class="ri-arrow-right-up-line"></i>
-    </a>
+            <a href="index.html">Home</a>
+            <a href="products.html">Products</a>
+            <a href="labs.html" class="nav-link menu-item">Apps &amp; Tools</a>
+            <a href="about.html">About</a>
+            <a href="index.html#contact">Contact</a>
+            <a href="auth.html" id="navLoginLink">Login / Sign Up</a>
 
-    <!-- Mobile Logout (As is) -->
-    <a href="#" id="mobileLogoutBtn" style="display: none; color: #ff4444; margin-top: 10px;">
-        <i class="ri-logout-circle-line"></i> Logout
-    </a>
-</nav>
+            <a href="https://joharscriptstudio.netlify.app/index.html" class="script-studio-bubble" target="_blank" rel="noopener">
+                Explore Script Studio <i class="ri-arrow-right-up-line"></i>
+            </a>
+
+            <a href="#" id="mobileLogoutBtn" style="display: none; color: #ff4444; margin-top: 10px;">
+                <i class="ri-logout-circle-line"></i> Logout
+            </a>
+        </nav>
 
         <div class="header-actions">
             <i class="ri-search-line icon-btn"></i>
@@ -72,135 +67,528 @@
                 <i class="ri-shopping-cart-2-line"></i>
                 <span class="cart-badge"></span>
             </div>
-            
-            <!-- Get Started Button Linked to auth.html -->
+
             <a href="auth.html" id="loginBtn" class="btn btn-outline">Get Started</a>
-            
-            <!-- Desktop User Badge (Hidden by default) -->
+
             <a href="profile.html" id="desktopUserBadge" class="user-badge" style="display: none; align-items: center; gap: 8px;">
-                <img src="" id="desktopPfp" class="user-pfp-small" alt="Profile" style="width: 32px; height: 32px; border-radius: 50%;">
+                <img src="assets/logos/JH-Logo-V2-White.png" id="desktopPfp" class="user-pfp-small" alt="Profile" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;">
                 <span id="desktopUserName">Profile</span>
             </a>
-            
+
             <i class="ri-menu-line mobile-menu-btn"></i>
         </div>
     </header>
 
     <main class="profile-page-container">
-        <section class="profile-header text-center">
-            <div class="pfp-container">
-                <img src="assets/logos/JH-Logo-V2-White.png.png" id="mainProfilePic" alt="User">
-                <label for="pfpUpload" class="pfp-edit-btn" id="uploadLabel">
-                    <i class="ri-pencil-line"></i>
-                </label>
-                <input type="file" id="pfpUpload" accept="image/*" style="display: none;">
-            </div>
-            <h2 id="mainProfileName">Loading...</h2>
-            <p id="mainProfileEmail" class="desc-muted">...</p>
-            <button class="btn btn-outline text-danger mt-15" id="logoutBtnProfile">
-                <i class="ri-logout-box-r-line"></i> Logout
-            </button>
-        </section>
-
-        <section class="products-section" id="personal-info">
-            <div class="section-header">
-                <div>
-                    <p class="section-label">MANAGE ACCOUNT</p>
-                    <h2>Personal Information</h2>
-                </div>
-            </div>
-            <form id="updateProfileForm" class="profile-form glass-panel">
-                <div class="form-grid-2">
-                    <div class="input-group">
-                        <label>Full Name</label>
-                        <input type="text" id="profileNameInput" class="profile-input" disabled>
+        <!-- =========================================================
+             VIEW 1: MAIN PROFILE DASHBOARD (COMPACT HUB)
+        ========================================================== -->
+        <section id="view-overview" class="profile-view active" aria-label="Account Dashboard">
+            <div class="account-shell">
+                <!-- Profile Hero Card -->
+                <div class="profile-hero-card glass-panel">
+                    <div class="pfp-container">
+                        <img src="assets/logos/JH-Logo-V2-White.png" id="mainProfilePic" alt="Profile picture">
+                        <label for="pfpUpload" class="pfp-edit-btn" id="uploadLabel" title="Change profile photo" aria-label="Change profile photo">
+                            <i class="ri-camera-line"></i>
+                        </label>
+                        <input type="file" id="pfpUpload" accept="image/*" hidden>
                     </div>
-                    <div class="input-group">
-                        <label>Phone Number</label>
-                        <input type="tel" id="profilePhoneInput" class="profile-input" placeholder="+91 XXXXX XXXXX">
+
+                    <div class="profile-hero-meta">
+                        <h1 id="mainProfileName" class="profile-display-name">Loading...</h1>
+                        <p id="mainProfileEmail" class="profile-display-email">...</p>
+                    </div>
+
+                    <button type="button" class="btn btn-primary profile-edit-cta" data-view-target="edit-profile">
+                        <i class="ri-edit-line"></i> Edit Profile
+                    </button>
+                </div>
+
+                <!-- Account Navigation Group -->
+                <div class="account-group">
+                    <p class="account-group-label">ACCOUNT</p>
+                    <div class="account-menu glass-panel">
+                        <button type="button" class="account-menu-item" data-view-target="my-orders">
+                            <span class="menu-item-left">
+                                <span class="menu-icon-wrap"><i class="ri-box-3-line"></i></span>
+                                <span class="menu-item-text">
+                                    <strong>My Orders</strong>
+                                    <small>Track, view &amp; manage orders</small>
+                                </span>
+                            </span>
+                            <span class="menu-item-right">
+                                <span class="menu-count-pill" id="ordersCountBadge">0</span>
+                                <i class="ri-arrow-right-s-line menu-chevron"></i>
+                            </span>
+                        </button>
+
+                        <button type="button" class="account-menu-item" data-view-target="my-wishlist">
+                            <span class="menu-item-left">
+                                <span class="menu-icon-wrap"><i class="ri-heart-3-line"></i></span>
+                                <span class="menu-item-text">
+                                    <strong>My Wishlist</strong>
+                                    <small>Saved items &amp; favorites</small>
+                                </span>
+                            </span>
+                            <span class="menu-item-right">
+                                <span class="menu-count-pill" id="wishlistCountBadge">0</span>
+                                <i class="ri-arrow-right-s-line menu-chevron"></i>
+                            </span>
+                        </button>
+
+                        <button type="button" class="account-menu-item" data-view-target="saved-addresses">
+                            <span class="menu-item-left">
+                                <span class="menu-icon-wrap"><i class="ri-map-pin-2-line"></i></span>
+                                <span class="menu-item-text">
+                                    <strong>Saved Addresses</strong>
+                                    <small>Home, business &amp; custom addresses</small>
+                                </span>
+                            </span>
+                            <span class="menu-item-right">
+                                <span class="menu-count-pill" id="addressesCountBadge">0</span>
+                                <i class="ri-arrow-right-s-line menu-chevron"></i>
+                            </span>
+                        </button>
+
+                        <button type="button" class="account-menu-item" data-view-target="account-settings">
+                            <span class="menu-item-left">
+                                <span class="menu-icon-wrap"><i class="ri-settings-3-line"></i></span>
+                                <span class="menu-item-text">
+                                    <strong>Account Settings</strong>
+                                    <small>Security, password &amp; preferences</small>
+                                </span>
+                            </span>
+                            <span class="menu-item-right">
+                                <i class="ri-arrow-right-s-line menu-chevron"></i>
+                            </span>
+                        </button>
                     </div>
                 </div>
-                <div class="input-group mt-15">
-                    <label>Shipping Address</label>
-                    <textarea id="profileAddressInput" rows="3" class="profile-input" placeholder="Enter your full delivery address..."></textarea>
+
+                <!-- Account Actions Group -->
+                <div class="account-group">
+                    <p class="account-group-label">ACCOUNT ACTIONS</p>
+                    <div class="account-menu glass-panel">
+                        <button type="button" class="account-menu-item is-danger" id="logoutBtnProfile">
+                            <span class="menu-item-left">
+                                <span class="menu-icon-wrap danger"><i class="ri-logout-box-r-line"></i></span>
+                                <span class="menu-item-text">
+                                    <strong>Logout</strong>
+                                    <small>Sign out of Johar Horizons</small>
+                                </span>
+                            </span>
+                            <span class="menu-item-right">
+                                <i class="ri-arrow-right-s-line menu-chevron"></i>
+                            </span>
+                        </button>
+                    </div>
                 </div>
-                <button type="submit" class="btn btn-primary mt-15" id="updateBtn">Save Details</button>
-            </form>
+            </div>
         </section>
 
-        <section class="products-section" id="my-orders">
-            <div class="section-header">
-                <div>
-                    <p class="section-label">YOUR HISTORY</p>
-                    <h2>My Orders</h2>
+        <!-- =========================================================
+             VIEW 2: EDIT PROFILE
+        ========================================================== -->
+        <section id="view-edit-profile" class="profile-view" aria-label="Edit Profile" hidden>
+            <div class="account-shell">
+                <div class="subview-topbar">
+                    <button type="button" class="back-pill-btn" data-view-target="overview">
+                        <i class="ri-arrow-left-line"></i> Back
+                    </button>
+                    <div>
+                        <p class="section-label">PROFILE</p>
+                        <h2 class="subview-title">Edit Profile</h2>
+                    </div>
                 </div>
-            </div>
-            <div class="products-grid" id="realOrdersContainer">
-                <p style="color: var(--muted);">Fetching your orders... <i class="ri-loader-4-line ri-spin"></i></p>
+
+                <form id="updateProfileForm" class="profile-form glass-panel">
+                    <!-- Profile Photo Editor -->
+                    <div class="edit-avatar-row">
+                        <div class="pfp-container pfp-sm">
+                            <img src="assets/logos/JH-Logo-V2-White.png" id="editProfilePic" alt="Profile preview">
+                            <label for="editPfpUpload" class="pfp-edit-btn" id="editUploadLabel" title="Upload new photo">
+                                <i class="ri-camera-line"></i>
+                            </label>
+                            <input type="file" id="editPfpUpload" accept="image/*" hidden>
+                        </div>
+                        <div class="edit-avatar-copy">
+                            <h3>Profile Photo</h3>
+                            <p>JPG, PNG or WebP. Updates across your Johar Horizons account.</p>
+                            <label for="editPfpUpload" class="btn btn-outline btn-sm" id="editUploadBtnText">
+                                <i class="ri-upload-2-line"></i> Change Photo
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="form-divider"></div>
+
+                    <div class="form-grid-2">
+                        <div class="input-group">
+                            <label for="profileNameInput">Full Name</label>
+                            <input type="text" id="profileNameInput" class="profile-input" placeholder="Enter your full name" required maxlength="80">
+                        </div>
+                        <div class="input-group">
+                            <label for="profilePhoneInput">Phone Number</label>
+                            <input type="tel" id="profilePhoneInput" class="profile-input" placeholder="+91 98765 43210" maxlength="20">
+                        </div>
+                    </div>
+
+                    <div class="input-group mt-15">
+                        <label for="profileEmailInput">
+                            Email Address <span class="field-hint-badge"><i class="ri-lock-line"></i> Auth Managed</span>
+                        </label>
+                        <input type="email" id="profileEmailInput" class="profile-input" disabled readonly>
+                    </div>
+
+                    <div class="form-actions-row">
+                        <button type="button" class="btn btn-outline" data-view-target="overview">Cancel</button>
+                        <button type="submit" class="btn btn-primary" id="updateBtn">
+                            <i class="ri-check-line"></i> Save Changes
+                        </button>
+                    </div>
+                </form>
             </div>
         </section>
 
-        <section class="products-section" id="my-wishlist">
-            <div class="section-header">
-                <div>
-                    <p class="section-label">YOUR FAVORITES</p>
-                    <h2>My Wishlist</h2>
+        <!-- =========================================================
+             VIEW 3: SAVED ADDRESSES
+        ========================================================== -->
+        <section id="view-saved-addresses" class="profile-view" aria-label="Saved Addresses" hidden>
+            <div class="account-shell wide-shell">
+                <div class="subview-topbar subview-topbar-split">
+                    <div class="subview-topbar-left">
+                        <button type="button" class="back-pill-btn" data-view-target="overview">
+                            <i class="ri-arrow-left-line"></i> Back
+                        </button>
+                        <div>
+                            <p class="section-label">DELIVERY BOOK</p>
+                            <h2 class="subview-title">Saved Addresses</h2>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary add-address-cta" id="addNewAddressBtn">
+                        <i class="ri-add-line"></i> Add New Address
+                    </button>
+                </div>
+
+                <div id="savedAddressesContainer" class="address-grid">
+                    <div class="empty-state glass-panel">
+                        <i class="ri-loader-4-line ri-spin empty-icon"></i>
+                        <p>Loading your saved addresses...</p>
+                    </div>
                 </div>
             </div>
-            <div class="products-grid" id="realWishlistContainer">
-                <p style="color: var(--muted);">Fetching wishlist... <i class="ri-loader-4-line ri-spin"></i></p>
+        </section>
+
+        <!-- =========================================================
+             VIEW 4: MY ORDERS
+        ========================================================== -->
+        <section id="view-my-orders" class="profile-view" aria-label="My Orders" hidden>
+            <div class="account-shell wide-shell">
+                <div class="subview-topbar">
+                    <button type="button" class="back-pill-btn" data-view-target="overview">
+                        <i class="ri-arrow-left-line"></i> Back
+                    </button>
+                    <div>
+                        <p class="section-label">YOUR HISTORY</p>
+                        <h2 class="subview-title">My Orders</h2>
+                    </div>
+                </div>
+
+                <div class="orders-grid" id="realOrdersContainer">
+                    <div class="empty-state glass-panel">
+                        <i class="ri-loader-4-line ri-spin empty-icon"></i>
+                        <p>Fetching your orders...</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             VIEW 4B: ORDER DETAILS & TRACKING PAGE
+        ========================================================== -->
+        <section id="view-order-detail" class="profile-view" aria-label="Order Tracking Details" hidden>
+            <div class="account-shell order-detail-shell">
+                <div class="subview-topbar subview-topbar-split">
+                    <div class="subview-topbar-left">
+                        <button type="button" class="back-pill-btn" data-view-target="my-orders">
+                            <i class="ri-arrow-left-line"></i> Orders
+                        </button>
+                        <div>
+                            <p class="section-label">ORDER TRACKING</p>
+                            <h2 class="subview-title" id="trackOrderHeading">Order Details</h2>
+                        </div>
+                    </div>
+                    <span id="trackOrderStatusPill" class="order-status-pill status-processing">PROCESSING</span>
+                </div>
+
+                <!-- Dynamic Content Injected by js/profile.js -->
+                <div id="orderDetailContainer" class="order-detail-stack">
+                    <div class="empty-state glass-panel">
+                        <i class="ri-loader-4-line ri-spin empty-icon"></i>
+                        <p>Loading order details...</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             VIEW 5: MY WISHLIST
+        ========================================================== -->
+        <section id="view-my-wishlist" class="profile-view" aria-label="My Wishlist" hidden>
+            <div class="account-shell wide-shell">
+                <div class="subview-topbar">
+                    <button type="button" class="back-pill-btn" data-view-target="overview">
+                        <i class="ri-arrow-left-line"></i> Back
+                    </button>
+                    <div>
+                        <p class="section-label">YOUR FAVORITES</p>
+                        <h2 class="subview-title">My Wishlist</h2>
+                    </div>
+                </div>
+
+                <div class="products-grid" id="realWishlistContainer">
+                    <div class="empty-state glass-panel" style="grid-column: 1 / -1;">
+                        <i class="ri-loader-4-line ri-spin empty-icon"></i>
+                        <p>Fetching wishlist...</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             VIEW 6: ACCOUNT SETTINGS
+        ========================================================== -->
+        <section id="view-account-settings" class="profile-view" aria-label="Account Settings" hidden>
+            <div class="account-shell">
+                <div class="subview-topbar">
+                    <button type="button" class="back-pill-btn" data-view-target="overview">
+                        <i class="ri-arrow-left-line"></i> Back
+                    </button>
+                    <div>
+                        <p class="section-label">PREFERENCES &amp; SECURITY</p>
+                        <h2 class="subview-title">Account Settings</h2>
+                    </div>
+                </div>
+
+                <div class="settings-stack">
+                    <!-- Account Overview -->
+                    <div class="settings-card glass-panel">
+                        <h3 class="settings-card-title"><i class="ri-shield-user-line"></i> Account Details</h3>
+                        <div class="settings-kv-list">
+                            <div class="settings-kv">
+                                <span>Sign-in Method</span>
+                                <strong id="settingsProvider">—</strong>
+                            </div>
+                            <div class="settings-kv">
+                                <span>Member Since</span>
+                                <strong id="settingsCreated">—</strong>
+                            </div>
+                            <div class="settings-kv">
+                                <span>Account ID</span>
+                                <strong id="settingsUid" class="mono-text">—</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Password & Security -->
+                    <div class="settings-card glass-panel">
+                        <h3 class="settings-card-title"><i class="ri-lock-password-line"></i> Password &amp; Security</h3>
+                        <p class="settings-desc" id="passwordResetHelp">
+                            Send a secure password reset link directly to your registered email address.
+                        </p>
+                        <button type="button" class="btn btn-outline" id="resetPasswordBtn">
+                            <i class="ri-mail-send-line"></i> Send Password Reset Email
+                        </button>
+                    </div>
+
+                    <!-- Communication Preferences -->
+                    <div class="settings-card glass-panel">
+                        <h3 class="settings-card-title"><i class="ri-notification-3-line"></i> Preferences</h3>
+                        <label class="toggle-row" for="orderUpdatesToggle">
+                            <div>
+                                <strong>Order &amp; Drop Updates</strong>
+                                <small>Receive updates on orders and new Johar Horizons releases</small>
+                            </div>
+                            <input type="checkbox" id="orderUpdatesToggle" class="jh-switch">
+                        </label>
+                    </div>
+
+                    <!-- Danger / Session -->
+                    <div class="settings-card glass-panel">
+                        <h3 class="settings-card-title danger-title"><i class="ri-logout-circle-r-line"></i> Session</h3>
+                        <p class="settings-desc">Sign out of your account on this device.</p>
+                        <button type="button" class="btn btn-outline text-danger" id="settingsLogoutBtn">
+                            <i class="ri-logout-box-r-line"></i> Logout
+                        </button>
+                    </div>
+                </div>
             </div>
         </section>
     </main>
 
+    <!-- =========================================================
+         MODAL: ADD / EDIT ADDRESS
+    ========================================================== -->
+    <div id="addressModal" class="jh-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="addressModalTitle" hidden>
+        <div class="jh-modal glass-panel">
+            <div class="jh-modal-header">
+                <div>
+                    <p class="section-label">DELIVERY ADDRESS</p>
+                    <h3 id="addressModalTitle">Add New Address</h3>
+                </div>
+                <button type="button" class="modal-close-btn" id="closeAddressModal" aria-label="Close">
+                    <i class="ri-close-line"></i>
+                </button>
+            </div>
+
+            <form id="addressForm" class="jh-modal-body">
+                <input type="hidden" id="addrId">
+
+                <!-- Label Picker -->
+                <div class="input-group">
+                    <label>Address Label</label>
+                    <div class="label-chip-row" id="addressLabelChips" role="radiogroup" aria-label="Address Label">
+                        <button type="button" class="label-chip active" data-label-type="Home">
+                            <i class="ri-home-4-line"></i> Home
+                        </button>
+                        <button type="button" class="label-chip" data-label-type="Business">
+                            <i class="ri-building-2-line"></i> Business
+                        </button>
+                        <button type="button" class="label-chip" data-label-type="Other">
+                            <i class="ri-map-pin-line"></i> Other
+                        </button>
+                        <button type="button" class="label-chip" data-label-type="Custom">
+                            <i class="ri-price-tag-3-line"></i> Custom
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Custom Label Input -->
+                <div class="input-group mt-12" id="customLabelGroup" hidden>
+                    <label for="addrCustomLabel">Custom Label Name</label>
+                    <input type="text" id="addrCustomLabel" class="profile-input" placeholder="e.g. Hostel, Friend's House, Temporary Address" maxlength="40">
+                </div>
+
+                <div class="form-grid-2 mt-12">
+                    <div class="input-group">
+                        <label for="addrFullName">Full Name *</label>
+                        <input type="text" id="addrFullName" class="profile-input" placeholder="Recipient full name" required maxlength="80">
+                    </div>
+                    <div class="input-group">
+                        <label for="addrPhone">Phone Number *</label>
+                        <input type="tel" id="addrPhone" class="profile-input" placeholder="+91 98765 43210" required maxlength="20">
+                    </div>
+                </div>
+
+                <div class="input-group mt-12">
+                    <label for="addrStreet">House / Building / Street *</label>
+                    <input type="text" id="addrStreet" class="profile-input" placeholder="House No., Building Name, Street / Road" required maxlength="140">
+                </div>
+
+                <div class="input-group mt-12">
+                    <label for="addrLocality">Village / Locality *</label>
+                    <input type="text" id="addrLocality" class="profile-input" placeholder="Village, Colony, Area or Landmark" required maxlength="100">
+                </div>
+
+                <div class="form-grid-2 mt-12">
+                    <div class="input-group">
+                        <label for="addrCity">City / District *</label>
+                        <input type="text" id="addrCity" class="profile-input" placeholder="City or District" required maxlength="80">
+                    </div>
+                    <div class="input-group">
+                        <label for="addrState">State *</label>
+                        <input type="text" id="addrState" class="profile-input" placeholder="State" required maxlength="80">
+                    </div>
+                </div>
+
+                <div class="form-grid-2 mt-12">
+                    <div class="input-group">
+                        <label for="addrPincode">PIN Code *</label>
+                        <input type="text" id="addrPincode" class="profile-input" placeholder="e.g. 480334" inputmode="numeric" required maxlength="12">
+                    </div>
+                    <div class="input-group">
+                        <label for="addrCountry">Country *</label>
+                        <input type="text" id="addrCountry" class="profile-input" value="India" placeholder="Country" required maxlength="60">
+                    </div>
+                </div>
+
+                <label class="checkbox-row mt-15" for="addrIsDefault">
+                    <input type="checkbox" id="addrIsDefault">
+                    <span>Set as my default delivery address</span>
+                </label>
+
+                <div class="form-actions-row">
+                    <button type="button" class="btn btn-outline" id="cancelAddressModal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="saveAddressBtn">
+                        <i class="ri-save-line"></i> Save Address
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: DELETE ADDRESS CONFIRMATION
+    ========================================================== -->
+    <div id="deleteConfirmModal" class="jh-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle" hidden>
+        <div class="jh-modal jh-modal-sm glass-panel">
+            <div class="jh-modal-header">
+                <h3 id="deleteModalTitle">Delete Address?</h3>
+                <button type="button" class="modal-close-btn" id="closeDeleteModal" aria-label="Close">
+                    <i class="ri-close-line"></i>
+                </button>
+            </div>
+            <div class="jh-modal-body">
+                <p class="settings-desc" id="deleteConfirmText">Are you sure you want to remove this saved address?</p>
+                <div class="form-actions-row">
+                    <button type="button" class="btn btn-outline" id="cancelDeleteModal">Cancel</button>
+                    <button type="button" class="btn btn-outline text-danger" id="confirmDeleteBtn">
+                        <i class="ri-delete-bin-line"></i> Delete
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="profileToast" class="jh-toast" role="status" aria-live="polite"></div>
+
     <footer class="footer-area">
         <div class="footer-grid">
-            
-            <!-- Column 1: Brand & Copyright -->
             <div class="footer-col brand-col">
                 <div class="footer-logo"><img src="assets/logos/JH-Logo-V2-White.png" class="footer-logo" alt="Johar Horizons Logo"></div>
                 <h2 class="footer-brand-name">JOHAR <span>HORIZONS</span></h2>
                 <p class="copyright">&copy; 2026 Johar Horizons.<br>All rights reserved.</p>
             </div>
 
-            <!-- Column 2: About Developer -->
             <div class="footer-col dev-col">
-                <h3 class="footer-heading">About Developer</h3>
+                <h3 class="footer-heading">About Founder & Developer</h3>
                 <p class="dev-name">Koitur Kumre Krishna</p>
                 <p class="dev-desc">"An unemployed guy with some badass skills from <span>Koyadhana, Pandhurna, Madhya Pradesh</span>" <i class="ri-fire-fill" style="color: var(--green);"></i></p>
-                
-                <!-- Developer Social -->
                 <a href="https://instagram.com/kumre_krishna_11" target="_blank" class="footer-link" style="margin-top: 15px; color: var(--green);">
                     <i class="ri-instagram-line" style="font-size: 1.2rem;"></i> @kumre_krishna_11
                 </a>
-
                 <a href="https://instagram.com/pro.krishh11" target="_blank" class="footer-link" style="margin-top: 0px; color: var(--green);">
                     <i class="ri-instagram-line" style="font-size: 1.2rem;"></i> @pro.krishh11
                 </a>
             </div>
 
-            <!-- Column 3: Community & Links -->
             <div class="footer-col links-col">
                 <h3 class="footer-heading">Community</h3>
-                
-                <!-- Koya Community Links -->
                 <a href="https://youtube.com/@KoyaCommunity" target="_blank" class="footer-link">
                     <i class="ri-youtube-fill" style="color: #ff0000; font-size: 1.2rem;"></i> KOYA COMMUNITY
                 </a>
                 <a href="https://instagram.com/official_koya_community" target="_blank" class="footer-link">
                     <i class="ri-instagram-line" style="font-size: 1.2rem;"></i> @official_koya_community
                 </a>
-                
                 <a href="products.html" class="footer-link" style="margin-top: 10px;">
                     <i class="ri-shopping-bag-line" style="font-size: 1.2rem;"></i> Johar Shop
                 </a>
             </div>
 
-            <!-- Column 4: Connect (Johar Horizons Tree) -->
             <div class="footer-col links-col">
                 <h3 class="footer-heading">Connect</h3>
-                
-                <!-- Johar Horizons Branches IG -->
                 <a href="https://instagram.com/joharHORIZONS.in" target="_blank" class="footer-link">
                     <i class="ri-instagram-line" style="font-size: 1.2rem;"></i> Johar Horizons
                 </a>
@@ -214,7 +602,6 @@
                     <i class="ri-github-fill" style="font-size: 1.2rem;"></i> GitHub
                 </a>
             </div>
-
         </div>
     </footer>
 

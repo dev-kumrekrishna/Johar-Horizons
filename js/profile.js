@@ -1,17 +1,112 @@
 import { auth, db, uploadPfp, resolveStorageUrl, addCacheBust } from "./config.js";
-import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-import { doc, getDoc, updateDoc, collection, getDocs, query, where, deleteDoc } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import {
+    onAuthStateChanged,
+    signOut,
+    updateProfile,
+    sendPasswordResetEmail
+} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+import {
+    doc,
+    getDoc,
+    setDoc,
+    collection,
+    getDocs,
+    query,
+    where,
+    deleteDoc
+} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
-const FALLBACK_PFP = email => `https://ui-avatars.com/api/?name=${encodeURIComponent(email || "Johar User")}&background=08fb8f&color=000`;
-const FALLBACK_PRODUCT = "assets/logos/JH-Logo-White.png";
+const FALLBACK_PFP = (email) =>
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(email || "Johar User")}&background=08fb8f&color=000`;
+const FALLBACK_PRODUCT = "assets/logos/JH-Logo-V2-White.png";
+const STORAGE_ADDR_KEY = "jh_saved_addresses";
+const STORAGE_CHECKOUT_ADDR_KEY = "jh_selected_checkout_address_id";
+
+const PRESET_LABELS = ["Home", "Business", "Other"];
+
+const VIEW_HASH_MAP = {
+    "": "overview",
+    "#overview": "overview",
+    "#edit-profile": "edit-profile",
+    "#personal-info": "edit-profile",
+    "#my-orders": "my-orders",
+    "#my-wishlist": "my-wishlist",
+    "#saved-addresses": "saved-addresses",
+    "#account-settings": "account-settings"
+};
+
+const state = {
+    user: null,
+    userRef: null,
+    profile: {},
+    addresses: [],
+    orders: [],
+    activeOrderId: null,
+    selectedLabelType: "Home",
+    pendingDeleteId: null
+};
+
+const productDocCache = new Map();
+let allProductsCache = null;
+
+/* =========================================================
+   UTILITIES
+========================================================= */
 
 function imageUrl(value) {
     return addCacheBust(resolveStorageUrl(value));
 }
 
+function esc(value = "") {
+    return String(value).replace(/[&<>'"]/g, (c) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "'": "&#39;",
+        '"': "&quot;"
+    }[c]));
+}
+
+function showToast(message, isError = false) {
+    const toast = document.getElementById("profileToast");
+    if (!toast) return;
+    toast.textContent = message;
+    toast.classList.toggle("error", isError);
+    toast.classList.add("show");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => toast.classList.remove("show"), 3200);
+}
+
+function generateAddressId() {
+    if (crypto?.randomUUID) return `addr_${crypto.randomUUID().slice(0, 12)}`;
+    return `addr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function formatAddressOneLine(addr) {
+    if (!addr) return "";
+    const parts = [
+        addr.street,
+        addr.locality,
+        addr.city,
+        addr.state ? `${addr.state}${addr.pincode ? ` - ${addr.pincode}` : ""}` : addr.pincode,
+        addr.country
+    ].filter((part) => part && String(part).trim());
+    return parts.join(", ");
+}
+
+function getLabelIconClass(labelType, label = "") {
+    const normalized = (labelType || label || "").toLowerCase();
+    if (normalized === "home") return "ri-home-4-line";
+    if (normalized === "business" || normalized === "work" || normalized === "office") {
+        return "ri-building-2-line";
+    }
+    if (normalized === "other") return "ri-map-pin-line";
+    return "ri-price-tag-3-line";
+}
+
 function setPfp(url, email) {
     const finalUrl = imageUrl(url) || FALLBACK_PFP(email);
-    ["mainProfilePic", "desktopPfp", "mobilePfp"].forEach(id => {
+    ["mainProfilePic", "editProfilePic", "desktopPfp", "mobilePfp"].forEach((id) => {
         const img = document.getElementById(id);
         if (!img) return;
         img.src = finalUrl;
@@ -22,98 +117,697 @@ function setPfp(url, email) {
     });
 }
 
-function esc(value = "") {
-    return String(value).replace(/[&<>'"]/g, c => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;"
-    }[c]));
+function syncDisplayNameUI(name) {
+    ["mainProfileName", "desktopUserName", "mobileUserName"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = name;
+    });
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-    onAuthStateChanged(auth, async user => {
-        if (!user) {
-            location.href = "auth.html";
-            return;
-        }
+function updateBadgeCount(id, count) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(count);
+}
 
-        const userRef = doc(db, "users", user.uid);
+/* =========================================================
+   VIEW NAVIGATION (HASH ROUTING)
+========================================================= */
 
-        try {
-            const userDoc = await getDoc(userRef);
-            const data = userDoc.exists() ? userDoc.data() : {};
+function renderViewFromHash() {
+    const hash = window.location.hash || "";
 
-            const name = data.name || "Johar User";
-            document.getElementById("mainProfileName")?.replaceChildren(document.createTextNode(name));
-            document.getElementById("mainProfileEmail")?.replaceChildren(document.createTextNode(user.email || ""));
-            const nameInput = document.getElementById("profileNameInput");
-            const phoneInput = document.getElementById("profilePhoneInput");
-            const addressInput = document.getElementById("profileAddressInput");
-            if (nameInput) nameInput.value = name;
-            if (phoneInput) phoneInput.value = data.phone || "";
-            if (addressInput) addressInput.value = data.address || "";
+    if (hash.startsWith("#order/")) {
+        const orderId = decodeURIComponent(hash.slice("#order/".length));
+        state.activeOrderId = orderId;
+        document.querySelectorAll(".profile-view").forEach((section) => {
+            const isMatch = section.id === "view-order-detail";
+            section.hidden = !isMatch;
+            section.classList.toggle("active", isMatch);
+        });
+        renderOrderDetailView(orderId);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+    }
 
-            setPfp(data.pfp, user.email);
-            await Promise.all([renderUserOrders(user.uid), renderUserWishlist(user.uid)]);
-        } catch (error) {
-            console.error("Profile load error:", error);
-        }
-
-        const pfpUpload = document.getElementById("pfpUpload");
-        if (pfpUpload && !pfpUpload.dataset.bound) {
-            pfpUpload.dataset.bound = "1";
-            pfpUpload.addEventListener("change", async event => {
-                const file = event.target.files?.[0];
-                if (!file) return;
-
-                const label = document.getElementById("uploadLabel");
-                if (label) label.innerHTML = '<i class="ri-loader-4-line ri-spin"></i>';
-
-                try {
-                    const r2Url = await uploadPfp(user.uid, file);
-                    if (!r2Url) throw new Error("R2 upload failed");
-                    await updateDoc(userRef, { pfp: r2Url });
-                    setPfp(r2Url, user.email);
-                    alert("Profile picture updated successfully!");
-                } catch (error) {
-                    console.error("PFP upload error:", error);
-                    alert("Profile picture upload failed. Check the Worker URL/R2 binding.");
-                } finally {
-                    if (label) label.innerHTML = '<i class="ri-pencil-line"></i>';
-                    pfpUpload.value = "";
-                }
-            });
-        }
-
-        const profileForm = document.getElementById("updateProfileForm");
-        if (profileForm && !profileForm.dataset.bound) {
-            profileForm.dataset.bound = "1";
-            profileForm.addEventListener("submit", async event => {
-                event.preventDefault();
-                const button = document.getElementById("updateBtn");
-                const original = button?.innerHTML || "Save Details";
-                if (button) button.innerHTML = `Saving... <i class="ri-loader-4-line ri-spin"></i>`;
-
-                const phone = document.getElementById("profilePhoneInput")?.value.trim() || "";
-                const address = document.getElementById("profileAddressInput")?.value.trim() || "";
-
-                try {
-                    await updateDoc(userRef, { phone, address });
-                    alert("Profile Updated Successfully!");
-                } catch (error) {
-                    console.error("Profile update error:", error);
-                    alert("Error updating profile.");
-                } finally {
-                    if (button) button.innerHTML = original;
-                }
-            });
-        }
+    const targetView = VIEW_HASH_MAP[hash] || "overview";
+    document.querySelectorAll(".profile-view").forEach((section) => {
+        const isMatch = section.id === `view-${targetView}`;
+        section.hidden = !isMatch;
+        section.classList.toggle("active", isMatch);
     });
 
-    document.getElementById("logoutBtnProfile")?.addEventListener("click", async event => {
-        event.preventDefault();
-        await signOut(auth);
-        location.href = "index.html";
+    window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function navigateTo(viewName) {
+    const targetHash = viewName === "overview" ? "" : `#${viewName}`;
+    if (targetHash === "") {
+        history.pushState(null, "", window.location.pathname + window.location.search);
+        renderViewFromHash();
+    } else if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+    } else {
+        renderViewFromHash();
+    }
+}
+
+/* =========================================================
+   ADDRESS NORMALIZATION & PERSISTENCE
+========================================================= */
+
+function normalizeAddresses(data, fallbackName = "", fallbackPhone = "") {
+    let list = Array.isArray(data.addresses)
+        ? data.addresses
+              .filter((item) => item && typeof item === "object")
+              .map((item) => {
+                  const rawLabel = String(item.label || item.labelType || "Home").trim();
+                  const labelType = PRESET_LABELS.includes(item.labelType)
+                      ? item.labelType
+                      : PRESET_LABELS.includes(rawLabel)
+                      ? rawLabel
+                      : "Custom";
+                  return {
+                      id: item.id || generateAddressId(),
+                      labelType,
+                      label: rawLabel || "Home",
+                      fullName: String(item.fullName || fallbackName).trim(),
+                      phone: String(item.phone || fallbackPhone).trim(),
+                      street: String(item.street || "").trim(),
+                      locality: String(item.locality || "").trim(),
+                      city: String(item.city || "").trim(),
+                      state: String(item.state || "").trim(),
+                      pincode: String(item.pincode || "").trim(),
+                      country: String(item.country || "India").trim(),
+                      isDefault: Boolean(item.isDefault),
+                      createdAt: item.createdAt || Date.now(),
+                      updatedAt: item.updatedAt || Date.now()
+                  };
+              })
+        : [];
+
+    if (list.length === 0 && typeof data.address === "string" && data.address.trim()) {
+        list.push({
+            id: "addr_legacy_default",
+            labelType: "Home",
+            label: "Home",
+            fullName: fallbackName,
+            phone: fallbackPhone,
+            street: data.address.trim(),
+            locality: "",
+            city: "",
+            state: "",
+            pincode: "",
+            country: "India",
+            isDefault: true,
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+        });
+    }
+
+    if (list.length > 0) {
+        const defaultIdx = list.findIndex((a) => a.isDefault);
+        const activeIdx = defaultIdx >= 0 ? defaultIdx : 0;
+        list = list.map((a, i) => ({ ...a, isDefault: i === activeIdx }));
+    }
+
+    return list;
+}
+
+function syncAddressesToCache(addresses) {
+    try {
+        localStorage.setItem(STORAGE_ADDR_KEY, JSON.stringify(addresses));
+        const defaultAddr = addresses.find((a) => a.isDefault) || addresses[0] || null;
+        const currentSelected = localStorage.getItem(STORAGE_CHECKOUT_ADDR_KEY);
+        if (!currentSelected || !addresses.some((a) => a.id === currentSelected)) {
+            if (defaultAddr) {
+                localStorage.setItem(STORAGE_CHECKOUT_ADDR_KEY, defaultAddr.id);
+            } else {
+                localStorage.removeItem(STORAGE_CHECKOUT_ADDR_KEY);
+            }
+        }
+    } catch {
+        // Ignore private browsing storage errors
+    }
+}
+
+async function persistAddresses(nextAddresses) {
+    if (!state.userRef) return;
+
+    let normalized = [...nextAddresses];
+    if (normalized.length > 0 && !normalized.some((a) => a.isDefault)) {
+        normalized[0] = { ...normalized[0], isDefault: true };
+    }
+
+    const defaultAddr = normalized.find((a) => a.isDefault) || normalized[0] || null;
+    const legacyAddressString = defaultAddr ? formatAddressOneLine(defaultAddr) : "";
+
+    await setDoc(
+        state.userRef,
+        {
+            addresses: normalized,
+            defaultAddressId: defaultAddr ? defaultAddr.id : null,
+            address: legacyAddressString
+        },
+        { merge: true }
+    );
+
+    state.addresses = normalized;
+    state.profile.addresses = normalized;
+    state.profile.address = legacyAddressString;
+    syncAddressesToCache(normalized);
+    renderSavedAddresses();
+}
+
+/* =========================================================
+   SAVED ADDRESSES UI & MODAL CONTROLLER
+========================================================= */
+
+function renderSavedAddresses() {
+    const container = document.getElementById("savedAddressesContainer");
+    updateBadgeCount("addressesCountBadge", state.addresses.length);
+    if (!container) return;
+
+    if (state.addresses.length === 0) {
+        container.innerHTML = `
+            <div class="empty-state glass-panel" style="grid-column: 1 / -1;">
+                <i class="ri-map-pin-add-line empty-icon"></i>
+                <h3>No saved addresses yet</h3>
+                <p>Add your home, business, hostel, or any custom delivery address for faster checkout.</p>
+                <button type="button" class="btn btn-primary mt-12" id="emptyAddAddressBtn">
+                    <i class="ri-add-line"></i> Add New Address
+                </button>
+            </div>
+        `;
+        document.getElementById("emptyAddAddressBtn")?.addEventListener("click", () => openAddressModal());
+        return;
+    }
+
+    const sorted = [...state.addresses].sort((a, b) => {
+        if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
     });
-});
+
+    container.innerHTML = sorted
+        .map((addr) => {
+            const iconClass = getLabelIconClass(addr.labelType, addr.label);
+            const line1 = [addr.street, addr.locality].filter(Boolean).join(", ");
+            const cityState = [addr.city, addr.state].filter(Boolean).join(", ");
+            const line2 = [cityState, addr.pincode].filter(Boolean).join(" - ");
+            const line3 = addr.country || "";
+
+            return `
+                <article class="address-card glass-panel ${addr.isDefault ? "is-default" : ""}" data-address-id="${esc(addr.id)}">
+                    <div class="address-card-header">
+                        <div class="address-label-group">
+                            <span class="address-label-badge">
+                                <i class="${iconClass}"></i>
+                                ${esc(addr.label)}
+                            </span>
+                            ${addr.isDefault ? `<span class="default-pill">Default</span>` : ""}
+                        </div>
+                    </div>
+
+                    ${addr.fullName ? `<p class="address-recipient">${esc(addr.fullName)}</p>` : ""}
+
+                    <p class="address-lines">
+                        ${line1 ? `${esc(line1)}<br>` : ""}
+                        ${line2 ? `${esc(line2)}<br>` : ""}
+                        ${line3 ? `${esc(line3)}` : ""}
+                    </p>
+
+                    ${
+                        addr.phone
+                            ? `<div class="address-phone"><i class="ri-phone-line"></i> ${esc(addr.phone)}</div>`
+                            : ""
+                    }
+
+                    <div class="address-actions">
+                        <button type="button" class="addr-action-btn" data-action="edit" data-id="${esc(addr.id)}">
+                            <i class="ri-edit-line"></i> Edit
+                        </button>
+                        <button type="button" class="addr-action-btn delete-btn" data-action="delete" data-id="${esc(addr.id)}">
+                            <i class="ri-delete-bin-line"></i> Delete
+                        </button>
+                        ${
+                            !addr.isDefault
+                                ? `<button type="button" class="addr-action-btn default-btn" data-action="default" data-id="${esc(addr.id)}">
+                                       <i class="ri-check-double-line"></i> Set as Default
+                                   </button>`
+                                : ""
+                        }
+                    </div>
+                </article>
+            `;
+        })
+        .join("");
+}
+
+function setSelectedLabelType(labelType, customValue = "") {
+    state.selectedLabelType = labelType;
+    const chips = document.querySelectorAll("#addressLabelChips .label-chip");
+    chips.forEach((chip) => {
+        chip.classList.toggle("active", chip.dataset.labelType === labelType);
+    });
+
+    const customGroup = document.getElementById("customLabelGroup");
+    const customInput = document.getElementById("addrCustomLabel");
+    const isCustom = labelType === "Custom";
+
+    if (customGroup) customGroup.hidden = !isCustom;
+    if (customInput) {
+        customInput.required = isCustom;
+        if (isCustom) {
+            customInput.value = customValue || customInput.value;
+            setTimeout(() => customInput.focus(), 40);
+        } else {
+            customInput.value = "";
+        }
+    }
+}
+
+function openAddressModal(existingAddress = null) {
+    const modal = document.getElementById("addressModal");
+    const title = document.getElementById("addressModalTitle");
+    const form = document.getElementById("addressForm");
+    if (!modal || !form) return;
+
+    form.reset();
+
+    if (existingAddress) {
+        if (title) title.textContent = "Edit Address";
+        document.getElementById("addrId").value = existingAddress.id;
+        document.getElementById("addrFullName").value = existingAddress.fullName || "";
+        document.getElementById("addrPhone").value = existingAddress.phone || "";
+        document.getElementById("addrStreet").value = existingAddress.street || "";
+        document.getElementById("addrLocality").value = existingAddress.locality || "";
+        document.getElementById("addrCity").value = existingAddress.city || "";
+        document.getElementById("addrState").value = existingAddress.state || "";
+        document.getElementById("addrPincode").value = existingAddress.pincode || "";
+        document.getElementById("addrCountry").value = existingAddress.country || "India";
+        document.getElementById("addrIsDefault").checked = Boolean(existingAddress.isDefault);
+
+        const isPreset = PRESET_LABELS.includes(existingAddress.labelType);
+        setSelectedLabelType(
+            isPreset ? existingAddress.labelType : "Custom",
+            isPreset ? "" : existingAddress.label
+        );
+    } else {
+        if (title) title.textContent = "Add New Address";
+        document.getElementById("addrId").value = "";
+        document.getElementById("addrFullName").value = state.profile.name || "";
+        document.getElementById("addrPhone").value = state.profile.phone || "";
+        document.getElementById("addrCountry").value = "India";
+        document.getElementById("addrIsDefault").checked = state.addresses.length === 0;
+        setSelectedLabelType("Home");
+    }
+
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+}
+
+function closeAddressModal() {
+    const modal = document.getElementById("addressModal");
+    if (modal) modal.hidden = true;
+    document.body.style.overflow = "";
+}
+
+function openDeleteModal(addressId) {
+    const addr = state.addresses.find((a) => a.id === addressId);
+    if (!addr) return;
+    state.pendingDeleteId = addressId;
+
+    const text = document.getElementById("deleteConfirmText");
+    if (text) {
+        text.textContent = `Remove "${addr.label}" (${addr.street || "Saved Address"}) from your saved addresses?`;
+    }
+
+    const modal = document.getElementById("deleteConfirmModal");
+    if (modal) modal.hidden = false;
+    document.body.style.overflow = "hidden";
+}
+
+function closeDeleteModal() {
+    state.pendingDeleteId = null;
+    const modal = document.getElementById("deleteConfirmModal");
+    if (modal) modal.hidden = true;
+    document.body.style.overflow = "";
+}
+
+/* =========================================================
+   PROFILE PHOTO UPLOAD (REUSES EXISTING R2 WORKER FLOW)
+========================================================= */
+
+async function handlePfpUpload(event) {
+    const input = event.target;
+    const file = input.files?.[0];
+    if (!file || !state.user || !state.userRef) return;
+
+    const mainLabel = document.getElementById("uploadLabel");
+    const editLabel = document.getElementById("editUploadLabel");
+    const editBtnText = document.getElementById("editUploadBtnText");
+
+    if (mainLabel) mainLabel.innerHTML = '<i class="ri-loader-4-line ri-spin"></i>';
+    if (editLabel) editLabel.innerHTML = '<i class="ri-loader-4-line ri-spin"></i>';
+    if (editBtnText) editBtnText.innerHTML = '<i class="ri-loader-4-line ri-spin"></i> Uploading...';
+
+    try {
+        const r2Url = await uploadPfp(state.user.uid, file);
+        if (!r2Url) throw new Error("R2 upload failed");
+        await setDoc(state.userRef, { pfp: r2Url }, { merge: true });
+        state.profile.pfp = r2Url;
+        setPfp(r2Url, state.user.email);
+        showToast("Profile photo updated!");
+    } catch (error) {
+        console.error("PFP upload error:", error);
+        showToast("Photo upload failed. Please try again.", true);
+    } finally {
+        if (mainLabel) mainLabel.innerHTML = '<i class="ri-camera-line"></i>';
+        if (editLabel) editLabel.innerHTML = '<i class="ri-camera-line"></i>';
+        if (editBtnText) editBtnText.innerHTML = '<i class="ri-upload-2-line"></i> Change Photo';
+        input.value = "";
+    }
+}
+
+/* =========================================================
+   PRODUCT IMAGE EXTRACTION & FIRESTORE HYDRATION
+========================================================= */
+
+function parseDateSafe(value) {
+    if (!value) return null;
+    if (typeof value?.toDate === "function") return value.toDate();
+    if (typeof value?.seconds === "number") return new Date(value.seconds * 1000);
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function formatDateTime(dateObj) {
+    if (!dateObj) return "";
+    return dateObj.toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric"
+    });
+}
+
+function getStatusMeta(rawStatus = "PROCESSING") {
+    const s = String(rawStatus || "PROCESSING").trim().toUpperCase();
+    if (s.includes("CANCEL")) {
+        return { label: "CANCELLED", pillClass: "status-cancelled", stepIndex: -1 };
+    }
+    if (s.includes("DELIVERED")) {
+        return { label: "DELIVERED", pillClass: "status-delivered", stepIndex: 4 };
+    }
+    if (s.includes("OUT FOR DELIVERY") || s.includes("OUT_FOR_DELIVERY")) {
+        return { label: "OUT FOR DELIVERY", pillClass: "status-shipped", stepIndex: 3 };
+    }
+    if (s.includes("SHIP") || s.includes("TRANSIT") || s.includes("DISPATCH")) {
+        return { label: "SHIPPED", pillClass: "status-shipped", stepIndex: 2 };
+    }
+    if (s.includes("PACK") || s.includes("CONFIRM") || s.includes("READY")) {
+        return { label: s, pillClass: "status-processing", stepIndex: 1 };
+    }
+    return { label: s || "PROCESSING", pillClass: "status-processing", stepIndex: 0 };
+}
+
+function extractImageField(obj) {
+    if (!obj || typeof obj !== "object") return "";
+
+    const directCandidates = [
+        obj.image,
+        obj.img,
+        obj.productImage,
+        obj.thumbnail,
+        obj.photo,
+        obj.imageUrl,
+        obj.pic,
+        obj.cover
+    ];
+
+    for (const candidate of directCandidates) {
+        if (typeof candidate === "string" && candidate.trim()) {
+            return candidate.trim();
+        }
+        if (candidate && typeof candidate === "object") {
+            const nested = candidate.url || candidate.src || candidate.path || "";
+            if (nested) return String(nested).trim();
+        }
+    }
+
+    const arrayCandidates = [obj.images, obj.gallery, obj.photos, obj.media];
+    for (const arr of arrayCandidates) {
+        if (Array.isArray(arr) && arr.length > 0) {
+            const first = arr[0];
+            if (typeof first === "string" && first.trim()) return first.trim();
+            if (first && typeof first === "object") {
+                const nested = first.url || first.src || first.image || "";
+                if (nested) return String(nested).trim();
+            }
+        }
+    }
+
+    return "";
+}
+
+function resolveProductImage(rawValue) {
+    const val = typeof rawValue === "string" ? rawValue.trim() : extractImageField(rawValue);
+    if (!val) return "";
+    if (/^data:image\//i.test(val)) return val;
+    if (val.startsWith("assets/") || val.startsWith("./assets/") || val.startsWith("/assets/")) {
+        return val;
+    }
+    const resolved = resolveStorageUrl ? resolveStorageUrl(val) : val;
+    const finalSrc = resolved || val;
+    return addCacheBust ? addCacheBust(finalSrc) : finalSrc;
+}
+
+async function fetchProductById(productId) {
+    if (!productId) return null;
+    const key = String(productId).trim();
+    if (productDocCache.has(key)) return productDocCache.get(key);
+
+    try {
+        const snap = await getDoc(doc(db, "products", key));
+        const data = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        productDocCache.set(key, data);
+        return data;
+    } catch (err) {
+        console.warn("Product fetch by ID skipped:", key, err);
+        return null;
+    }
+}
+
+async function fetchProductByName(name) {
+    const target = String(name || "").trim().toLowerCase();
+    if (!target || target.startsWith("total items:") || target.startsWith("johar horizons order")) {
+        return null;
+    }
+
+    try {
+        if (!allProductsCache) {
+            const snap = await getDocs(collection(db, "products"));
+            allProductsCache = [];
+            snap.forEach((d) => allProductsCache.push({ id: d.id, ...d.data() }));
+        }
+
+        return (
+            allProductsCache.find((p) => {
+                const pName = String(p.name || p.title || "").trim().toLowerCase();
+                return pName && pName === target;
+            }) || null
+        );
+    } catch (err) {
+        console.warn("Product fetch by name skipped:", err);
+        return null;
+    }
+}
+
+function extractOrderItems(order) {
+    const rawList = Array.isArray(order.items)
+        ? order.items
+        : Array.isArray(order.cartItems)
+        ? order.cartItems
+        : Array.isArray(order.products)
+        ? order.products
+        : [];
+
+    if (rawList.length > 0) {
+        return rawList.map((item) => ({
+            productId: item.productId || item.id || item.pid || "",
+            name: item.name || item.title || item.productName || "Johar Horizons Item",
+            image: extractImageField(item) || extractImageField(order),
+            price: Number(item.price ?? item.unitPrice ?? 0),
+            qty: Number(item.qty ?? item.quantity ?? 1),
+            size: item.size || "",
+            color: item.color || item.variant || ""
+        }));
+    }
+
+    const count = Number(order.itemsCount || 1);
+    return [
+        {
+            productId: order.productId || order.pid || "",
+            name:
+                order.productName ||
+                order.itemName ||
+                order.title ||
+                `Total Items: ${count}`,
+            image: extractImageField(order),
+            price: Number(order.totalPrice || order.total || 0),
+            qty: count,
+            size: order.size || "",
+            color: order.color || ""
+        }
+    ];
+}
+
+async function hydrateOrderItems(order) {
+    if (Array.isArray(order._hydratedItems)) return order._hydratedItems;
+
+    const baseItems = extractOrderItems(order);
+    const hydrated = await Promise.all(
+        baseItems.map(async (item) => {
+            let img = item.image;
+            let name = item.name;
+            let productId = item.productId;
+
+            if (!img && productId) {
+                const prod = await fetchProductById(productId);
+                if (prod) {
+                    img = extractImageField(prod);
+                    if (!name || name.startsWith("Total Items:")) {
+                        name = prod.name || prod.title || name;
+                    }
+                }
+            }
+
+            if (!img && name) {
+                const prod = await fetchProductByName(name);
+                if (prod) {
+                    img = extractImageField(prod);
+                    productId = productId || prod.id;
+                }
+            }
+
+            return {
+                ...item,
+                productId,
+                name,
+                image: img,
+                resolvedImage: resolveProductImage(img) || FALLBACK_PRODUCT
+            };
+        })
+    );
+
+    order._hydratedItems = hydrated;
+    return hydrated;
+}
+
+function buildTrackingSteps(order, statusMeta) {
+    const createdDate = parseDateSafe(order.createdAt) || new Date();
+    const updatedDate = parseDateSafe(order.updatedAt);
+    const deliveredDate =
+        parseDateSafe(order.deliveredAt) || (statusMeta.stepIndex === 4 ? updatedDate : null);
+
+    const customEvents = Array.isArray(order.trackingHistory || order.timeline)
+        ? order.trackingHistory || order.timeline
+        : [];
+    const findEvent = (keywords) =>
+        customEvents.find((ev) => {
+            const text = `${ev.status || ""} ${ev.title || ""}`.toLowerCase();
+            return keywords.some((kw) => text.includes(kw));
+        });
+
+    if (statusMeta.stepIndex === -1) {
+        const cancelEv = findEvent(["cancel"]);
+        return [
+            {
+                title: "Order Placed",
+                desc: "We received your order.",
+                date: formatDateTime(createdDate),
+                state: "is-completed",
+                icon: "ri-check-line"
+            },
+            {
+                title: "Order Cancelled",
+                desc: cancelEv?.message || order.cancelReason || "This order was cancelled.",
+                date: formatDateTime(parseDateSafe(cancelEv?.timestamp || order.cancelledAt || updatedDate)),
+                state: "is-cancelled",
+                icon: "ri-close-line"
+            }
+        ];
+    }
+
+    const baseSteps = [
+        {
+            title: "Order Placed",
+            defaultDesc: "Your order has been received by Johar Horizons.",
+            keywords: ["placed", "pending", "processing"],
+            fallbackDate: formatDateTime(createdDate)
+        },
+        {
+            title: "Confirmed & Packed",
+            defaultDesc: "Seller has confirmed and packed your item(s).",
+            keywords: ["confirm", "pack", "ready"],
+            fallbackDate: statusMeta.stepIndex >= 1 ? formatDateTime(parseDateSafe(order.packedAt)) : ""
+        },
+        {
+            title: "Shipped",
+            defaultDesc: order.courier
+                ? `Handed over to ${order.courier}.`
+                : "Package has left our fulfillment hub.",
+            keywords: ["ship", "dispatch", "transit"],
+            fallbackDate: statusMeta.stepIndex >= 2 ? formatDateTime(parseDateSafe(order.shippedAt)) : ""
+        },
+        {
+            title: "Out for Delivery",
+            defaultDesc: "Delivery partner is on the way to your address.",
+            keywords: ["out for delivery", "out_for_delivery"],
+            fallbackDate: statusMeta.stepIndex >= 3 ? formatDateTime(parseDateSafe(order.outForDeliveryAt)) : ""
+        },
+        {
+            title: "Delivered",
+            defaultDesc: "Package was successfully delivered.",
+            keywords: ["deliver"],
+            fallbackDate: statusMeta.stepIndex === 4 ? formatDateTime(deliveredDate) : ""
+        }
+    ];
+
+    return baseSteps.map((step, idx) => {
+        const matched = findEvent(step.keywords);
+        const isDone = idx < statusMeta.stepIndex || (idx === 4 && statusMeta.stepIndex === 4);
+        const isCurrent = idx === statusMeta.stepIndex && statusMeta.stepIndex < 4;
+
+        let stepState = "";
+        let icon = "ri-time-line";
+        if (isDone) {
+            stepState = "is-completed";
+            icon = "ri-check-line";
+        } else if (isCurrent) {
+            stepState = "is-active";
+            icon = "ri-truck-line";
+        }
+
+        const eventDate = matched?.timestamp
+            ? formatDateTime(parseDateSafe(matched.timestamp))
+            : step.fallbackDate;
+        const desc =
+            matched?.message ||
+            matched?.description ||
+            (isDone || isCurrent ? step.defaultDesc : "Pending update");
+
+        return {
+            title: step.title,
+            desc,
+            date: eventDate,
+            state: stepState,
+            icon
+        };
+    });
+}
+
+/* =========================================================
+   MY ORDERS LIST (ORIGINAL CARD + PRODUCT IMAGE)
+========================================================= */
 
 async function renderUserOrders(uid) {
     const container = document.getElementById("realOrdersContainer");
@@ -121,31 +815,332 @@ async function renderUserOrders(uid) {
 
     try {
         const snapshot = await getDocs(query(collection(db, "orders"), where("userId", "==", uid)));
+        updateBadgeCount("ordersCountBadge", snapshot.size);
+
         if (snapshot.empty) {
-            container.innerHTML = `<p style="color:var(--muted);grid-column:1/-1">You haven't placed any orders yet.</p>`;
+            state.orders = [];
+            container.innerHTML = `
+                <div class="empty-state glass-panel" style="grid-column: 1 / -1;">
+                    <i class="ri-box-3-line empty-icon"></i>
+                    <h3>No orders yet</h3>
+                    <p>When you place an order on Johar Horizons, your order history will appear here.</p>
+                    <a href="products.html" class="btn btn-primary mt-12">Explore Products</a>
+                </div>`;
             return;
         }
 
-        container.innerHTML = "";
-        snapshot.forEach(orderDoc => {
-            const order = orderDoc.data();
-            const created = order.createdAt?.toDate ? order.createdAt.toDate() : new Date(order.createdAt || Date.now());
-            container.insertAdjacentHTML("beforeend", `
-                <div class="product-card glass-panel order-custom-card">
-                    <div class="order-custom-header">
-                        <span class="order-id-txt">#${esc(orderDoc.id.substring(0, 8).toUpperCase())}</span>
-                        <span class="status available">${esc(order.status || "PROCESSING")}</span>
-                    </div>
-                    <h3 style="font-size:1.1rem;margin:10px 0 5px">Total Items: ${Number(order.itemsCount || 1)}</h3>
-                    <p style="color:var(--muted);font-size:.85rem">Placed on: ${created.toLocaleDateString("en-IN")}</p>
-                    <div class="price" style="margin-top:auto;font-size:1.2rem;color:var(--green);font-weight:bold">₹${Number(order.totalPrice || 0).toLocaleString("en-IN")}</div>
-                </div>`);
+        const orders = [];
+        snapshot.forEach((orderDoc) => {
+            const data = orderDoc.data();
+            const created = parseDateSafe(data.createdAt) || new Date();
+            orders.push({ id: orderDoc.id, created, ...data });
         });
+
+        orders.sort((a, b) => b.created.getTime() - a.created.getTime());
+
+        await Promise.all(orders.map((order) => hydrateOrderItems(order)));
+        state.orders = orders;
+
+        container.innerHTML = orders
+            .map((order) => {
+                const statusMeta = getStatusMeta(order.status);
+                const items = order._hydratedItems || extractOrderItems(order);
+                const primary = items[0];
+                const extraCount = items.length > 1 ? items.length - 1 : 0;
+                const imgSrc =
+                    primary?.resolvedImage || resolveProductImage(primary?.image) || FALLBACK_PRODUCT;
+                const totalCount = Number(
+                    order.itemsCount || items.reduce((sum, it) => sum + (it.qty || 1), 0) || 1
+                );
+                const shortId = order.id.substring(0, 8).toUpperCase();
+
+                return `
+                    <article class="glass-panel order-custom-card" data-order-id="${esc(order.id)}" role="button" tabindex="0">
+                        <div class="order-custom-header">
+                            <span class="order-id-txt">#${esc(shortId)}</span>
+                            <span class="order-status-pill ${statusMeta.pillClass}">${esc(statusMeta.label)}</span>
+                        </div>
+
+                        <div class="order-card-media">
+                            <img src="${esc(imgSrc)}" alt="${esc(primary?.name || "Ordered Product")}" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK_PRODUCT}'">
+                            ${extraCount > 0 ? `<span class="order-extra-count">+${extraCount} more</span>` : ""}
+                        </div>
+
+                        <h3 class="order-card-title">${esc(primary?.name || `Total Items: ${totalCount}`)}</h3>
+                        <p class="order-card-sub">Total Items: ${totalCount} &bull; Placed on: ${esc(order.created.toLocaleDateString("en-IN"))}</p>
+
+                        <div class="order-custom-footer">
+                            <span class="order-card-price">₹${Number(order.totalPrice || order.total || 0).toLocaleString("en-IN")}</span>
+                            <span class="order-track-hint">Track <i class="ri-arrow-right-s-line"></i></span>
+                        </div>
+                    </article>`;
+            })
+            .join("");
+
+        container.querySelectorAll(".order-custom-card").forEach((card) => {
+            const openDetail = () => {
+                const id = card.dataset.orderId;
+                if (id) window.location.hash = `#order/${encodeURIComponent(id)}`;
+            };
+            card.addEventListener("click", openDetail);
+            card.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openDetail();
+                }
+            });
+        });
+
+        if (window.location.hash.startsWith("#order/") && state.activeOrderId) {
+            renderOrderDetailView(state.activeOrderId);
+        }
     } catch (error) {
         console.error("Order fetch error:", error);
-        container.innerHTML = `<p style="color:var(--muted);grid-column:1/-1">Could not load your orders.</p>`;
+        container.innerHTML = `
+            <div class="empty-state glass-panel" style="grid-column: 1 / -1;">
+                <i class="ri-error-warning-line empty-icon"></i>
+                <p>Could not load your orders right now.</p>
+            </div>`;
     }
 }
+
+/* =========================================================
+   ORDER DETAIL & TRACKING PAGE
+========================================================= */
+
+async function renderOrderDetailView(orderId) {
+    const container = document.getElementById("orderDetailContainer");
+    const heading = document.getElementById("trackOrderHeading");
+    const statusPill = document.getElementById("trackOrderStatusPill");
+    if (!container) return;
+
+    let order = state.orders.find((o) => o.id === orderId);
+
+    if (!order && state.user) {
+        container.innerHTML = `
+            <div class="empty-state glass-panel">
+                <i class="ri-loader-4-line ri-spin empty-icon"></i>
+                <p>Loading order details...</p>
+            </div>`;
+        try {
+            const snap = await getDoc(doc(db, "orders", orderId));
+            if (snap.exists() && snap.data().userId === state.user.uid) {
+                const data = snap.data();
+                order = { id: snap.id, created: parseDateSafe(data.createdAt) || new Date(), ...data };
+            }
+        } catch (err) {
+            console.error("Single order fetch error:", err);
+        }
+    }
+
+    if (!order) {
+        if (heading) heading.textContent = "Order Not Found";
+        container.innerHTML = `
+            <div class="empty-state glass-panel">
+                <i class="ri-file-warning-line empty-icon"></i>
+                <h3>Order not found</h3>
+                <p>We couldn't find details for this order.</p>
+                <button type="button" class="btn btn-primary mt-12" id="backToOrdersFallback">Back to My Orders</button>
+            </div>`;
+        document.getElementById("backToOrdersFallback")?.addEventListener("click", () => navigateTo("my-orders"));
+        return;
+    }
+
+    const items = await hydrateOrderItems(order);
+    const shortId = order.id.substring(0, 8).toUpperCase();
+    const statusMeta = getStatusMeta(order.status);
+    const steps = buildTrackingSteps(order, statusMeta);
+
+    if (heading) heading.textContent = `Order #${shortId}`;
+    if (statusPill) {
+        statusPill.textContent = statusMeta.label;
+        statusPill.className = `order-status-pill ${statusMeta.pillClass}`;
+    }
+
+    const defaultAddr = state.addresses.find((a) => a.isDefault) || state.addresses[0] || null;
+    const rawAddr = order.shippingAddress || order.deliveryAddress || order.address;
+    let addrName = order.customerName || state.profile.name || "Customer";
+    let addrPhone = order.phone || order.customerPhone || state.profile.phone || "";
+    let addrText = "";
+
+    if (rawAddr && typeof rawAddr === "object") {
+        addrName = rawAddr.fullName || addrName;
+        addrPhone = rawAddr.phone || addrPhone;
+        addrText = formatAddressOneLine(rawAddr);
+    } else if (typeof rawAddr === "string" && rawAddr.trim()) {
+        addrText = rawAddr.trim();
+    } else if (defaultAddr) {
+        addrName = defaultAddr.fullName || addrName;
+        addrPhone = defaultAddr.phone || addrPhone;
+        addrText = formatAddressOneLine(defaultAddr);
+    } else {
+        addrText = "No delivery address recorded for this order.";
+    }
+
+    const totalPrice = Number(order.totalPrice || order.total || 0);
+    const shippingFee = Number(order.shippingFee || order.deliveryCharge || 0);
+    const discount = Number(order.discount || 0);
+    const subtotal = Number(order.subtotal || Math.max(0, totalPrice - shippingFee + discount));
+    const paymentMethod = order.paymentMethod || order.paymentMode || "Online / COD";
+    const trackingCode = order.trackingId || order.awb || order.trackingNumber || "";
+    const courierName = order.courier || order.courierPartner || "";
+
+    container.innerHTML = `
+        <!-- 1. TOP CARD: PRODUCT DETAILS + IMAGE -->
+        <div class="od-card glass-panel">
+            <div class="od-card-header">
+                <h3 class="od-card-title"><i class="ri-shopping-bag-3-line"></i> Product Details</h3>
+                <button type="button" class="od-copy-id" id="copyOrderIdBtn" title="Copy Order ID">
+                    #${esc(shortId)} <i class="ri-file-copy-line"></i>
+                </button>
+            </div>
+
+            <div class="od-items-list">
+                ${items
+                    .map((item) => {
+                        const imgSrc =
+                            item.resolvedImage || resolveProductImage(item.image) || FALLBACK_PRODUCT;
+                        return `
+                            <div class="od-item-row">
+                                <div class="od-item-thumb">
+                                    <img src="${esc(imgSrc)}" alt="${esc(item.name)}" onerror="this.onerror=null;this.src='${FALLBACK_PRODUCT}'">
+                                </div>
+                                <div class="od-item-info">
+                                    <h4 class="od-item-name">${esc(item.name)}</h4>
+                                    <div class="od-item-tags">
+                                        <span class="od-tag">Qty: ${item.qty}</span>
+                                        ${item.size ? `<span class="od-tag">Size: ${esc(item.size)}</span>` : ""}
+                                        ${item.color ? `<span class="od-tag">${esc(item.color)}</span>` : ""}
+                                    </div>
+                                    <div class="od-item-price-row">
+                                        <span class="od-item-price">₹${Number(item.price || 0).toLocaleString("en-IN")}</span>
+                                        ${
+                                            item.productId
+                                                ? `<a href="product-details.html?id=${encodeURIComponent(item.productId)}" class="od-view-product-link">View Product <i class="ri-external-link-line"></i></a>`
+                                                : ""
+                                        }
+                                    </div>
+                                </div>
+                            </div>`;
+                    })
+                    .join("")}
+            </div>
+        </div>
+
+        <!-- 2. MIDDLE CARD: ORDER TRACKING TIMELINE -->
+        <div class="od-card glass-panel">
+            <div class="od-card-header">
+                <h3 class="od-card-title"><i class="ri-map-pin-time-line"></i> Tracking Details</h3>
+                <span class="track-step-date">Ordered ${esc(formatDateTime(order.created))}</span>
+            </div>
+
+            ${
+                trackingCode || courierName
+                    ? `
+                <div class="od-courier-banner">
+                    <div>
+                        <span>Courier Partner: </span>
+                        <strong>${esc(courierName || "Standard Delivery")}</strong>
+                    </div>
+                    ${
+                        trackingCode
+                            ? `<button type="button" class="od-copy-id" id="copyTrackingBtn">
+                                   AWB: ${esc(trackingCode)} <i class="ri-file-copy-line"></i>
+                               </button>`
+                            : ""
+                    }
+                </div>`
+                    : ""
+            }
+
+            <ol class="track-timeline">
+                ${steps
+                    .map(
+                        (step) => `
+                        <li class="track-step ${step.state}">
+                            <span class="track-node"><i class="${step.icon}"></i></span>
+                            <div class="track-content">
+                                <div class="track-step-head">
+                                    <h4 class="track-step-title">${esc(step.title)}</h4>
+                                    ${step.date ? `<span class="track-step-date">${esc(step.date)}</span>` : ""}
+                                </div>
+                                <p class="track-step-desc">${esc(step.desc)}</p>
+                            </div>
+                        </li>`
+                    )
+                    .join("")}
+            </ol>
+        </div>
+
+        <!-- 3. BOTTOM GRID: DELIVERY ADDRESS & PRICE SUMMARY -->
+        <div class="od-meta-grid">
+            <div class="od-card glass-panel">
+                <div class="od-card-header">
+                    <h3 class="od-card-title"><i class="ri-map-pin-2-line"></i> Delivery Address</h3>
+                </div>
+                <div class="od-address-block">
+                    <strong>${esc(addrName)}</strong>
+                    <div>${esc(addrText)}</div>
+                    ${addrPhone ? `<div style="margin-top:6px;color:#d6dfdc;"><i class="ri-phone-line" style="color:var(--green);"></i> ${esc(addrPhone)}</div>` : ""}
+                </div>
+            </div>
+
+            <div class="od-card glass-panel">
+                <div class="od-card-header">
+                    <h3 class="od-card-title"><i class="ri-bill-line"></i> Payment Summary</h3>
+                </div>
+                <div class="od-summary-rows">
+                    <div class="od-summary-row">
+                        <span>Items Subtotal</span>
+                        <strong>₹${subtotal.toLocaleString("en-IN")}</strong>
+                    </div>
+                    <div class="od-summary-row">
+                        <span>Delivery</span>
+                        <strong>${shippingFee > 0 ? `₹${shippingFee.toLocaleString("en-IN")}` : "FREE"}</strong>
+                    </div>
+                    ${
+                        discount > 0
+                            ? `<div class="od-summary-row">
+                                   <span>Discount</span>
+                                   <strong style="color:var(--green);">-₹${discount.toLocaleString("en-IN")}</strong>
+                               </div>`
+                            : ""
+                    }
+                    <div class="od-summary-row">
+                        <span>Payment Mode</span>
+                        <strong>${esc(paymentMethod)}</strong>
+                    </div>
+                    <div class="od-summary-row od-total">
+                        <span>Total Paid</span>
+                        <strong>₹${totalPrice.toLocaleString("en-IN")}</strong>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+
+    document.getElementById("copyOrderIdBtn")?.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(order.id);
+            showToast("Order ID copied!");
+        } catch {
+            showToast("Could not copy Order ID.", true);
+        }
+    });
+
+    document.getElementById("copyTrackingBtn")?.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(trackingCode);
+            showToast("Tracking ID copied!");
+        } catch {
+            showToast("Could not copy Tracking ID.", true);
+        }
+    });
+}
+
+/* =========================================================
+   WISHLIST
+========================================================= */
 
 async function renderUserWishlist(uid) {
     const container = document.getElementById("realWishlistContainer");
@@ -153,21 +1148,31 @@ async function renderUserWishlist(uid) {
 
     try {
         const snapshot = await getDocs(query(collection(db, "wishlist"), where("userId", "==", uid)));
+        updateBadgeCount("wishlistCountBadge", snapshot.size);
+
         if (snapshot.empty) {
-            container.innerHTML = `<p style="color:var(--muted);grid-column:1/-1">Your wishlist is currently empty.</p>`;
+            container.innerHTML = `
+                <div class="empty-state glass-panel" style="grid-column: 1 / -1;">
+                    <i class="ri-heart-3-line empty-icon"></i>
+                    <h3>Your wishlist is empty</h3>
+                    <p>Save your favorite Johar Horizons gear here to quickly add it to your cart later.</p>
+                    <a href="products.html" class="btn btn-primary mt-12">Browse Store</a>
+                </div>`;
             return;
         }
 
         container.innerHTML = "";
-        snapshot.forEach(itemDoc => {
+        snapshot.forEach((itemDoc) => {
             const item = itemDoc.data();
-            const image = imageUrl(item.image) || FALLBACK_PRODUCT;
-            container.insertAdjacentHTML("beforeend", `
+            const image = resolveProductImage(item) || FALLBACK_PRODUCT;
+            container.insertAdjacentHTML(
+                "beforeend",
+                `
                 <article class="product-card glass-panel">
                     <button type="button" class="fav-icon profile-remove-wishlist" data-wishlist-id="${esc(itemDoc.id)}" aria-label="Remove from wishlist">
                         <i class="ri-heart-fill"></i>
                     </button>
-                    <a class="product-img" href="product.html?id=${encodeURIComponent(item.productId || "")}">
+                    <a class="product-img" href="product-details.html?id=${encodeURIComponent(item.productId || "")}">
                         <img src="${esc(image)}" alt="${esc(item.name || "Product")}" style="width:100%;height:100%;object-fit:cover;border-radius:12px" onerror="this.onerror=null;this.src='${FALLBACK_PRODUCT}'">
                     </a>
                     <div class="product-details">
@@ -175,25 +1180,28 @@ async function renderUserWishlist(uid) {
                             <h3>${esc(item.name || "Product")}</h3>
                             <p class="price">₹${Number(item.price || 0).toLocaleString("en-IN")}</p>
                         </div>
-                        <button type="button" class="cart-add-btn profile-cart-add" data-product-id="${esc(item.productId || "")}">
+                        <button type="button" class="cart-add-btn profile-cart-add" data-product-id="${esc(item.productId || "")}" aria-label="Add to cart">
                             <i class="ri-shopping-cart-2-line"></i>
                         </button>
                     </div>
-                </article>`);
+                </article>`
+            );
         });
 
-        container.querySelectorAll(".profile-remove-wishlist").forEach(button => {
+        container.querySelectorAll(".profile-remove-wishlist").forEach((button) => {
             button.onclick = async () => {
                 try {
                     await deleteDoc(doc(db, "wishlist", button.dataset.wishlistId));
+                    showToast("Removed from wishlist");
                     await renderUserWishlist(uid);
                 } catch (error) {
                     console.error("Wishlist removal error:", error);
+                    showToast("Could not remove item.", true);
                 }
             };
         });
 
-        container.querySelectorAll(".profile-cart-add").forEach(button => {
+        container.querySelectorAll(".profile-cart-add").forEach((button) => {
             button.onclick = async () => {
                 if (!button.dataset.productId) return;
                 await window.addProductToCart?.(button.dataset.productId);
@@ -201,6 +1209,380 @@ async function renderUserWishlist(uid) {
         });
     } catch (error) {
         console.error("Wishlist fetch error:", error);
-        container.innerHTML = `<p style="color:var(--muted);grid-column:1/-1">Could not load your wishlist.</p>`;
+        container.innerHTML = `
+            <div class="empty-state glass-panel" style="grid-column: 1 / -1;">
+                <i class="ri-error-warning-line empty-icon"></i>
+                <p>Could not load your wishlist right now.</p>
+            </div>`;
     }
 }
+
+/* =========================================================
+   ACCOUNT SETTINGS POPULATION
+========================================================= */
+
+function populateSettings(user, data) {
+    const providerIds = (user.providerData || []).map((p) => p.providerId);
+    const hasPasswordProvider = providerIds.includes("password");
+    const providerLabel = providerIds.includes("google.com")
+        ? hasPasswordProvider
+            ? "Google & Email"
+            : "Google"
+        : "Email & Password";
+
+    const providerEl = document.getElementById("settingsProvider");
+    const createdEl = document.getElementById("settingsCreated");
+    const uidEl = document.getElementById("settingsUid");
+    const resetBtn = document.getElementById("resetPasswordBtn");
+    const resetHelp = document.getElementById("passwordResetHelp");
+    const updatesToggle = document.getElementById("orderUpdatesToggle");
+
+    if (providerEl) providerEl.textContent = providerLabel;
+    if (createdEl) {
+        const dt = user.metadata?.creationTime ? new Date(user.metadata.creationTime) : null;
+        createdEl.textContent = dt
+            ? dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+            : "—";
+    }
+    if (uidEl) uidEl.textContent = user.uid.slice(0, 12).toUpperCase();
+
+    if (resetBtn && resetHelp && !hasPasswordProvider) {
+        resetHelp.textContent =
+            "Your account uses Google Sign-In. Manage your password in your Google Account settings.";
+        resetBtn.disabled = true;
+        resetBtn.style.opacity = "0.55";
+        resetBtn.style.cursor = "not-allowed";
+    }
+
+    if (updatesToggle) {
+        updatesToggle.checked = data.preferences?.orderUpdates !== false;
+    }
+}
+
+/* =========================================================
+   SHARED CHECKOUT ADDRESS API (REUSABLE BY script.js)
+========================================================= */
+
+window.JoharAddressBook = {
+    getAll() {
+        if (state.addresses.length > 0) return [...state.addresses];
+        try {
+            return JSON.parse(localStorage.getItem(STORAGE_ADDR_KEY) || "[]");
+        } catch {
+            return [];
+        }
+    },
+    getDefault() {
+        const list = this.getAll();
+        return list.find((a) => a.isDefault) || list[0] || null;
+    },
+    getSelectedForCheckout() {
+        const list = this.getAll();
+        const savedId = localStorage.getItem(STORAGE_CHECKOUT_ADDR_KEY);
+        return list.find((a) => a.id === savedId) || this.getDefault();
+    },
+    selectForCheckout(addressId) {
+        localStorage.setItem(STORAGE_CHECKOUT_ADDR_KEY, addressId);
+        return this.getSelectedForCheckout();
+    },
+    formatOneLine: formatAddressOneLine
+};
+
+/* =========================================================
+   EVENT BINDINGS & BOOTSTRAP
+========================================================= */
+
+function bindStaticListeners() {
+    document.querySelectorAll("[data-view-target]").forEach((btn) => {
+        btn.addEventListener("click", () => navigateTo(btn.dataset.viewTarget));
+    });
+
+    window.addEventListener("hashchange", renderViewFromHash);
+
+    document.getElementById("pfpUpload")?.addEventListener("change", handlePfpUpload);
+    document.getElementById("editPfpUpload")?.addEventListener("change", handlePfpUpload);
+
+    document.getElementById("updateProfileForm")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!state.user || !state.userRef) return;
+
+        const button = document.getElementById("updateBtn");
+        const original = button?.innerHTML || "Save Changes";
+        if (button) {
+            button.disabled = true;
+            button.innerHTML = '<i class="ri-loader-4-line ri-spin"></i> Saving...';
+        }
+
+        const name = document.getElementById("profileNameInput")?.value.trim() || "";
+        const phone = document.getElementById("profilePhoneInput")?.value.trim() || "";
+
+        if (!name) {
+            showToast("Please enter your full name.", true);
+            if (button) {
+                button.disabled = false;
+                button.innerHTML = original;
+            }
+            return;
+        }
+
+        try {
+            await setDoc(state.userRef, { name, phone }, { merge: true });
+            try {
+                await updateProfile(state.user, { displayName: name });
+            } catch (authErr) {
+                console.warn("Auth displayName sync skipped:", authErr);
+            }
+
+            state.profile.name = name;
+            state.profile.phone = phone;
+            syncDisplayNameUI(name);
+            showToast("Profile updated successfully!");
+            navigateTo("overview");
+        } catch (error) {
+            console.error("Profile update error:", error);
+            showToast("Error updating profile. Please try again.", true);
+        } finally {
+            if (button) {
+                button.disabled = false;
+                button.innerHTML = original;
+            }
+        }
+    });
+
+    document.getElementById("addNewAddressBtn")?.addEventListener("click", () => openAddressModal());
+
+    document.getElementById("savedAddressesContainer")?.addEventListener("click", async (event) => {
+        const btn = event.target.closest("[data-action]");
+        if (!btn) return;
+
+        const { action, id } = btn.dataset;
+        if (action === "edit") {
+            const target = state.addresses.find((a) => a.id === id);
+            if (target) openAddressModal(target);
+        } else if (action === "delete") {
+            openDeleteModal(id);
+        } else if (action === "default") {
+            try {
+                const updated = state.addresses.map((a) => ({
+                    ...a,
+                    isDefault: a.id === id,
+                    updatedAt: a.id === id ? Date.now() : a.updatedAt
+                }));
+                await persistAddresses(updated);
+                showToast("Default address updated!");
+            } catch (error) {
+                console.error("Set default error:", error);
+                showToast("Could not update default address.", true);
+            }
+        }
+    });
+
+    document.getElementById("addressLabelChips")?.addEventListener("click", (event) => {
+        const chip = event.target.closest(".label-chip");
+        if (!chip) return;
+        setSelectedLabelType(chip.dataset.labelType);
+    });
+
+    document.getElementById("addressForm")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!state.userRef) return;
+
+        const isCustom = state.selectedLabelType === "Custom";
+        const customLabel = document.getElementById("addrCustomLabel")?.value.trim() || "";
+        const finalLabel = isCustom ? customLabel : state.selectedLabelType;
+
+        if (!finalLabel) {
+            showToast("Please enter a custom label name.", true);
+            document.getElementById("addrCustomLabel")?.focus();
+            return;
+        }
+
+        const saveBtn = document.getElementById("saveAddressBtn");
+        const original = saveBtn?.innerHTML || "Save Address";
+        if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.innerHTML = '<i class="ri-loader-4-line ri-spin"></i> Saving...';
+        }
+
+        const existingId = document.getElementById("addrId").value.trim();
+        const makeDefault =
+            document.getElementById("addrIsDefault").checked || state.addresses.length === 0;
+
+        const payload = {
+            id: existingId || generateAddressId(),
+            labelType: state.selectedLabelType,
+            label: finalLabel,
+            fullName: document.getElementById("addrFullName").value.trim(),
+            phone: document.getElementById("addrPhone").value.trim(),
+            street: document.getElementById("addrStreet").value.trim(),
+            locality: document.getElementById("addrLocality").value.trim(),
+            city: document.getElementById("addrCity").value.trim(),
+            state: document.getElementById("addrState").value.trim(),
+            pincode: document.getElementById("addrPincode").value.trim(),
+            country: document.getElementById("addrCountry").value.trim() || "India",
+            isDefault: makeDefault,
+            createdAt: state.addresses.find((a) => a.id === existingId)?.createdAt || Date.now(),
+            updatedAt: Date.now()
+        };
+
+        try {
+            let nextList;
+            if (existingId) {
+                nextList = state.addresses.map((a) =>
+                    a.id === existingId ? payload : makeDefault ? { ...a, isDefault: false } : a
+                );
+            } else {
+                const base = makeDefault
+                    ? state.addresses.map((a) => ({ ...a, isDefault: false }))
+                    : [...state.addresses];
+                nextList = [...base, payload];
+            }
+
+            await persistAddresses(nextList);
+            closeAddressModal();
+            showToast(existingId ? "Address updated!" : "Address added!");
+        } catch (error) {
+            console.error("Address save error:", error);
+            showToast("Could not save address. Please try again.", true);
+        } finally {
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.innerHTML = original;
+            }
+        }
+    });
+
+    document.getElementById("closeAddressModal")?.addEventListener("click", closeAddressModal);
+    document.getElementById("cancelAddressModal")?.addEventListener("click", closeAddressModal);
+    document.getElementById("addressModal")?.addEventListener("click", (e) => {
+        if (e.target.id === "addressModal") closeAddressModal();
+    });
+
+    document.getElementById("closeDeleteModal")?.addEventListener("click", closeDeleteModal);
+    document.getElementById("cancelDeleteModal")?.addEventListener("click", closeDeleteModal);
+    document.getElementById("deleteConfirmModal")?.addEventListener("click", (e) => {
+        if (e.target.id === "deleteConfirmModal") closeDeleteModal();
+    });
+
+    document.getElementById("confirmDeleteBtn")?.addEventListener("click", async () => {
+        if (!state.pendingDeleteId) return;
+        const btn = document.getElementById("confirmDeleteBtn");
+        if (btn) btn.disabled = true;
+
+        try {
+            const remaining = state.addresses.filter((a) => a.id !== state.pendingDeleteId);
+            await persistAddresses(remaining);
+            closeDeleteModal();
+            showToast("Address deleted.");
+        } catch (error) {
+            console.error("Address delete error:", error);
+            showToast("Could not delete address.", true);
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    });
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape") return;
+        if (!document.getElementById("addressModal")?.hidden) closeAddressModal();
+        if (!document.getElementById("deleteConfirmModal")?.hidden) closeDeleteModal();
+    });
+
+    document.getElementById("resetPasswordBtn")?.addEventListener("click", async () => {
+        if (!state.user?.email) return;
+        const btn = document.getElementById("resetPasswordBtn");
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="ri-loader-4-line ri-spin"></i> Sending...';
+
+        try {
+            await sendPasswordResetEmail(auth, state.user.email);
+            showToast(`Password reset email sent to ${state.user.email}`);
+        } catch (error) {
+            console.error("Reset password error:", error);
+            showToast("Could not send password reset email.", true);
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = original;
+        }
+    });
+
+    document.getElementById("orderUpdatesToggle")?.addEventListener("change", async (event) => {
+        if (!state.userRef) return;
+        const enabled = event.target.checked;
+        try {
+            await setDoc(
+                state.userRef,
+                { preferences: { ...(state.profile.preferences || {}), orderUpdates: enabled } },
+                { merge: true }
+            );
+            state.profile.preferences = { ...(state.profile.preferences || {}), orderUpdates: enabled };
+            showToast("Preferences saved.");
+        } catch (error) {
+            console.error("Preference save error:", error);
+            event.target.checked = !enabled;
+            showToast("Could not save preference.", true);
+        }
+    });
+
+    const handleLogout = async (event) => {
+        event.preventDefault();
+        try {
+            localStorage.removeItem(STORAGE_ADDR_KEY);
+            localStorage.removeItem(STORAGE_CHECKOUT_ADDR_KEY);
+        } catch {
+            // ignore
+        }
+        await signOut(auth);
+        location.href = "index.html";
+    };
+
+    document.getElementById("logoutBtnProfile")?.addEventListener("click", handleLogout);
+    document.getElementById("settingsLogoutBtn")?.addEventListener("click", handleLogout);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    bindStaticListeners();
+    renderViewFromHash();
+
+    onAuthStateChanged(auth, async (user) => {
+        if (!user) {
+            location.href = "auth.html";
+            return;
+        }
+
+        state.user = user;
+        state.userRef = doc(db, "users", user.uid);
+
+        try {
+            const userDoc = await getDoc(state.userRef);
+            const data = userDoc.exists() ? userDoc.data() : {};
+            state.profile = data;
+
+            const name = data.name || user.displayName || "Johar User";
+            syncDisplayNameUI(name);
+            document
+                .getElementById("mainProfileEmail")
+                ?.replaceChildren(document.createTextNode(user.email || ""));
+
+            const nameInput = document.getElementById("profileNameInput");
+            const phoneInput = document.getElementById("profilePhoneInput");
+            const emailInput = document.getElementById("profileEmailInput");
+            if (nameInput) nameInput.value = name;
+            if (phoneInput) phoneInput.value = data.phone || "";
+            if (emailInput) emailInput.value = user.email || "";
+
+            setPfp(data.pfp || user.photoURL, user.email);
+
+            state.addresses = normalizeAddresses(data, name, data.phone || "");
+            syncAddressesToCache(state.addresses);
+            renderSavedAddresses();
+            populateSettings(user, data);
+
+            await Promise.all([renderUserOrders(user.uid), renderUserWishlist(user.uid)]);
+        } catch (error) {
+            console.error("Profile load error:", error);
+            showToast("Some profile details failed to load.", true);
+        }
+    });
+});

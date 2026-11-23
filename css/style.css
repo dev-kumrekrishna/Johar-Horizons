@@ -1512,8 +1512,43 @@ a {
     .social-icons a { width: 42px; height: 42px; font-size: 1.15rem; }
 }
 
+/* Hero Follow Us Button Polish */
+.btn-follow {
+    background: rgba(3, 5, 5, 0.45);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.btn-follow:hover {
+    background: rgba(8, 251, 143, 0.12);
+    border-color: var(--green);
+    color: var(--green);
+    transform: translateY(-1px);
+}
+
+/* Custom Popup Button Reset for <button> & <a> */
+.custom-popup-btn {
+    border: none;
+    font-family: inherit;
+    font-size: 0.95rem;
+    cursor: pointer;
+}
+
 /* Small Mobile (<= 520px) */
 @media (max-width: 520px) {
-    .form-row { grid-template-columns: 1fr; }
-    .hero-buttons .btn { width: auto; padding: 10px 18px; font-size: 0.84rem; }
+    .form-row {
+        grid-template-columns: 1fr;
+    }
+
+    .hero-buttons {
+        gap: 6px;
+    }
+
+    .hero-buttons .btn {
+        width: auto;
+        padding: 6px 11px;
+        font-size: 0.68rem;
+        gap: 4px;
+    }
 }
