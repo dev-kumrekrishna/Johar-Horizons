@@ -887,6 +887,7 @@
         const icon = button.querySelector("i");
         const wishlistDocId = `${user.uid}_${productId}`;
         const ref = doc(db, "wishlist", wishlistDocId);
+        
 
         try {
             const snap = await getDoc(ref);

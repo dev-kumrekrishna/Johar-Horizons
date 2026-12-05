@@ -5,7 +5,7 @@ import {
     getDoc,
     collection,
     getDocs,
-    addDoc,
+    setDoc,
     query,
     where,
     deleteDoc,
@@ -1072,19 +1072,32 @@ async function toggleDetailWishlist() {
             btn.innerHTML = `<i class="ri-heart-line"></i>`;
             showPopup("Removed from Wishlist", "This product has been removed from your wishlist.", "success", "OK");
         } else {
-            const added = await addDoc(collection(db, "wishlist"), {
-                userId: currentUser.uid,
-                productId: currentProduct.id,
-                name: currentProduct.name || currentProduct.title || "Product",
-                price: Number(currentProduct.price ?? currentProduct.salePrice ?? 0),
-                image: currentProduct.image || currentProduct.images?.[0] || "",
-                createdAt: serverTimestamp()
-            });
-            wishlistDocId = added.id;
-            btn.classList.add("active");
-            btn.innerHTML = `<i class="ri-heart-fill"></i>`;
-            showPopup("Saved to Wishlist", "This product has been added to your wishlist.", "success", "Great");
-        }
+    const productId = currentProduct.id;
+    const newWishlistId = `${currentUser.uid}_${productId}`;
+
+    const wishlistRef = doc(db, "wishlist", newWishlistId);
+
+    await setDoc(wishlistRef, {
+        userId: currentUser.uid,
+        productId: productId,
+        name: currentProduct.name || currentProduct.title || "Product",
+        price: Number(currentProduct.price ?? currentProduct.salePrice ?? 0),
+        image: currentProduct.image || currentProduct.images?.[0] || "",
+        createdAt: serverTimestamp()
+    });
+
+    wishlistDocId = newWishlistId;
+
+    btn.classList.add("active");
+    btn.innerHTML = `<i class="ri-heart-fill"></i>`;
+
+    showPopup(
+        "Saved to Wishlist",
+        "This product has been added to your wishlist.",
+        "success",
+        "Great"
+    );
+}
     } catch (error) {
         console.error("[JH] Wishlist error:", error);
         showPopup("Action Failed", "Unable to update your wishlist. Please try again.", "error", "OK");
