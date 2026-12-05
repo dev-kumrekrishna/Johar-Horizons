@@ -19,6 +19,7 @@ const POPUP_ICONS = {
     error: "assets/pop-up/something-is-wrong.png"
 };
 
+let selectedColor = null;
 let currentUser = null;
 let currentProduct = null;
 let allProducts = [];
@@ -88,21 +89,38 @@ function showPopup(title, message, iconType = "success", btnText = "Close", redi
 
 function getAllProductImages(product) {
     if (!product) return [];
-    const list = [
-        ...(Array.isArray(product.images) ? product.images : []),
-        product.image,
-        product.imageUrl,
-        product.imageURL,
-        product.thumbnail,
-        product.thumbnailUrl,
-        product.pfp
-    ]
-        .filter((item) => typeof item === "string" && item.trim())
-        .map((item) => addCacheBust(resolveStorageUrl(item)));
 
-    return [...new Set(list)];
+    let rawImages = [];
+
+    // 1. Admin's actual uploaded product gallery
+    if (Array.isArray(product.images) && product.images.length > 0) {
+        rawImages = product.images;
+    }
+
+    // 2. Legacy fallback only if no gallery array exists
+    else {
+        const legacyImage =
+            product.image ||
+            product.imageUrl ||
+            product.imageURL ||
+            product.thumbnail ||
+            product.thumbnailUrl ||
+            "";
+
+        if (legacyImage) {
+            rawImages = [legacyImage];
+        }
+    }
+
+    // Resolve and deduplicate actual gallery entries
+    const resolvedImages = rawImages
+        .filter((url) => typeof url === "string" && url.trim())
+        .map((url) => resolveStorageUrl(url));
+
+    const uniqueImages = [...new Set(resolvedImages)];
+
+    return uniqueImages.map((url) => addCacheBust(url));
 }
-
 function getPrimaryImage(product) {
     return getAllProductImages(product)[0] || "";
 }
@@ -148,6 +166,7 @@ async function initProductDetailsPage() {
 
         renderProductDetails(currentProduct);
         renderRecommendations(currentProduct, allProducts);
+        renderLinkedProducts(currentProduct, allProducts);
         bindPageInteractions();
 
         await loadProductReviews(currentProduct.id);
@@ -161,6 +180,54 @@ async function initProductDetailsPage() {
 function showErrorState() {
     document.getElementById("pdLoader").style.display = "none";
     document.getElementById("pdError").style.display = "flex";
+}
+
+function renderLinkedProducts(current, products) {
+    const section = document.getElementById("linkedProductsSection");
+    const grid = document.getElementById("linkedProductsGrid");
+
+    const linkedIds = Array.isArray(current.relatedProductIds)
+        ? current.relatedProductIds
+        : [];
+
+    const linkedProducts = linkedIds
+        .map((id) => products.find((product) => product.id === id))
+        .filter(Boolean);
+
+    if (!linkedProducts.length) {
+        section.style.display = "none";
+        return;
+    }
+
+    section.style.display = "block";
+
+    grid.innerHTML = linkedProducts.map((product) => {
+        const image = getPrimaryImage(product);
+        const price = formatINR(product.price || 0);
+
+        return `
+            <a
+                class="pd-linked-product-card"
+                href="product-details.html?id=${encodeURIComponent(product.id)}"
+            >
+                <div class="pd-linked-product-image">
+                    <img
+                        src="${esc(image)}"
+                        alt="${esc(product.name || "Related product")}"
+                        loading="lazy"
+                    >
+                </div>
+
+                <div class="pd-linked-product-info">
+                    <span>Related Product</span>
+                    <h3>${esc(product.name || "Product")}</h3>
+                    <strong>${price}</strong>
+                </div>
+
+                <i class="ri-arrow-right-line"></i>
+            </a>
+        `;
+    }).join("");
 }
 
 /* =========================================
@@ -180,14 +247,9 @@ function renderProductDetails(p) {
     document.getElementById("pdBreadcrumbName").textContent = name;
     document.getElementById("pdTitle").textContent = name;
 
-    // Badges — only show fields provided by admin
+ 
+    // Badges — Category, Product Type & Stock
     let anyBadge = false;
-    const branchEl = document.getElementById("pdBranch");
-    if (p.branch && String(p.branch).trim()) {
-        branchEl.textContent = p.branch;
-        branchEl.style.display = "inline-block";
-        anyBadge = true;
-    }
 
     const catEl = document.getElementById("pdCategory");
     if (p.category && String(p.category).trim()) {
@@ -196,20 +258,32 @@ function renderProductDetails(p) {
         anyBadge = true;
     }
 
+    const typeEl = document.getElementById("pdProductType");
+    if (p.productType && String(p.productType).trim()) {
+        typeEl.textContent = p.productType;
+        typeEl.style.display = "inline-block";
+        anyBadge = true;
+    }
+
     const stockBadge = document.getElementById("pdStockBadge");
     if (hasStockField) {
         stockBadge.style.display = "inline-block";
         anyBadge = true;
+
         if (isOutOfStock) {
             stockBadge.textContent = "Out of Stock";
             stockBadge.classList.add("out");
         } else {
-            stockBadge.textContent = stock <= 5 ? `Only ${stock} Left` : "In Stock";
+            stockBadge.textContent = stock <= 5
+                ? `Only ${stock} Left`
+                : "In Stock";
         }
     }
+
     if (anyBadge) {
         document.getElementById("pdMetaBadges").style.display = "flex";
     }
+
 
     // Price & Discount
     document.getElementById("pdPrice").textContent = formatINR(price);
@@ -222,7 +296,7 @@ function renderProductDetails(p) {
         document.getElementById("pdDiscountPill").style.display = "inline-block";
     }
 
-    renderGallery(p, name);
+    renderColorVariants(p, name);
     renderSizes(p);
     updateQuantityUI();
 
@@ -260,6 +334,46 @@ function renderProductDetails(p) {
     document.getElementById("pdLoader").style.display = "none";
     document.getElementById("pdContent").style.display = "grid";
     document.getElementById("pdMobileBar").style.display = "grid";
+}
+
+function getColorVariants(product) {
+    if (Array.isArray(product.colors)) {
+        return product.colors
+            .map((variant) => {
+                if (typeof variant === "string") {
+                    return {
+                        name: variant,
+                        images: getAllProductImages(product)
+                    };
+                }
+
+                return {
+                    name: String(variant.name || "").trim(),
+                    images: Array.isArray(variant.images)
+                        ? variant.images
+                            .filter(Boolean)
+                            .map((url) =>
+                                addCacheBust(resolveStorageUrl(url))
+                            )
+                        : []
+                };
+            })
+            .filter((variant) => variant.name);
+    }
+
+    // Legacy products compatibility
+    if (product.color) {
+        return String(product.color)
+            .split(",")
+            .map((name) => name.trim())
+            .filter(Boolean)
+            .map((name) => ({
+                name,
+                images: getAllProductImages(product)
+            }));
+    }
+
+    return [];
 }
 
 function renderGallery(product, name) {
@@ -312,6 +426,93 @@ function renderGallery(product, name) {
     setActiveImage(images[0], 0);
 }
 
+function renderColorVariants(product, name) {
+    const variants = getColorVariants(product);
+    const block = document.getElementById("pdColorBlock");
+    const list = document.getElementById("pdColorList");
+    const label = document.getElementById("pdSelectedColorText");
+
+    if (variants.length <= 1) {
+    block.style.display = "none";
+    selectedColor = variants[0]?.name || null;
+
+    // Single color: directly show its images.
+    const onlyVariant = variants[0];
+
+    if (onlyVariant?.images?.length) {
+        renderGallery({
+            ...product,
+            images: onlyVariant.images,
+            image: onlyVariant.images[0]
+        }, name);
+    } else {
+        renderGallery(product, name);
+    }
+
+    return;
+}
+
+    block.style.display = "flex";
+
+    selectedColor = variants[0].name;
+
+    function selectColor(variant) {
+        selectedColor = variant.name;
+
+        label.textContent = `Selected: ${selectedColor}`;
+
+        list.querySelectorAll(".pd-color-chip").forEach((button) => {
+            button.classList.toggle(
+                "active",
+                button.dataset.color === selectedColor
+            );
+        });
+
+        const colorProduct = {
+            ...product,
+            images: variant.images.length
+                ? variant.images
+                : getAllProductImages(product),
+            image: variant.images[0] || product.image
+        };
+
+        renderGallery(colorProduct, name);
+    }
+
+    list.innerHTML = variants.map((variant) => {
+        const firstImage = variant.images[0] || getPrimaryImage(product);
+
+        return `
+            <button
+                type="button"
+                class="pd-color-chip"
+                data-color="${esc(variant.name)}"
+                aria-label="Select ${esc(variant.name)}"
+            >
+                ${
+                    firstImage
+                        ? `<img src="${esc(firstImage)}" alt="${esc(variant.name)}">`
+                        : `<span class="pd-color-no-image"></span>`
+                }
+
+                <span>${esc(variant.name)}</span>
+            </button>
+        `;
+    }).join("");
+
+    list.querySelectorAll(".pd-color-chip").forEach((button) => {
+        button.addEventListener("click", () => {
+            const variant = variants.find(
+                (item) => item.name === button.dataset.color
+            );
+
+            if (variant) selectColor(variant);
+        });
+    });
+
+    selectColor(variants[0]);
+}
+
 function renderSizes(product) {
     const sizeBlock = document.getElementById("pdSizeBlock");
     const sizeList = document.getElementById("pdSizeList");
@@ -360,7 +561,7 @@ function renderSpecifications(p, hasStockField, stock) {
 
     const knownFields = [
         ["Brand", p.brand],
-        ["Branch", p.branch],
+        ["Product Type", p.productType],
         ["Category", p.category],
         ["SKU", p.sku],
         ["Material", p.material],
@@ -670,14 +871,16 @@ function renderRecommendations(current, products) {
     const sameCategory = others.filter(
         (p) => current.category && p.category && p.category.toLowerCase() === current.category.toLowerCase()
     );
-    const sameBranch = others.filter(
+    
+    const sameProductType = others.filter(
         (p) =>
             !sameCategory.some((sc) => sc.id === p.id) &&
-            current.branch &&
-            p.branch &&
-            p.branch.toLowerCase() === current.branch.toLowerCase()
+            current.productType &&
+            p.productType &&
+            p.productType.toLowerCase() === current.productType.toLowerCase()
     );
-    const similar = [...sameCategory, ...sameBranch].slice(0, 4);
+
+    const similar = [...sameCategory, ...sameProductType].slice(0, 4);
 
     if (similar.length) {
         document.getElementById("similarSection").style.display = "block";

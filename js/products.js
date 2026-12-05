@@ -52,43 +52,92 @@ async function loadProductsAndFilters() {
     }
 }
 
+
 function populateFilters() {
-    const branchFilter = document.getElementById("branchFilter");
     const categoryFilter = document.getElementById("categoryFilter");
+    const productTypeFilter = document.getElementById("productTypeFilter");
 
-    if (!branchFilter || !categoryFilter) return;
+    if (!categoryFilter || !productTypeFilter) return;
 
-    const branches = [...new Set(allProducts.map((p) => p.branch).filter(Boolean))];
-    const categories = [...new Set(allProducts.map((p) => p.category).filter(Boolean))];
-
-    branchFilter.innerHTML =
-        `<option value="all">All Branches</option>` +
-        branches.map((branch) => `<option value="${branch}">${branch}</option>`).join("");
+    const categories = [
+        "Fashion & Apparels",
+        "Tech Accessories",
+        "Art, Gifts & Decor"
+    ];
 
     categoryFilter.innerHTML =
         `<option value="all">All Categories</option>` +
-        categories.map((category) => `<option value="${category}">${category}</option>`).join("");
+        categories
+            .map((category) =>
+                `<option value="${category}">${category}</option>`
+            )
+            .join("");
 
-    branchFilter.addEventListener("change", filterProducts);
-    categoryFilter.addEventListener("change", filterProducts);
+    updateProductTypeOptions();
+
+    categoryFilter.addEventListener("change", () => {
+        updateProductTypeOptions();
+        filterProducts();
+    });
+
+    productTypeFilter.addEventListener("change", filterProducts);
+}
+
+function updateProductTypeOptions() {
+    const categoryFilter = document.getElementById("categoryFilter");
+    const productTypeFilter = document.getElementById("productTypeFilter");
+
+    if (!categoryFilter || !productTypeFilter) return;
+
+    const selectedCategory = categoryFilter.value;
+
+    const matchingProducts = selectedCategory === "all"
+        ? allProducts
+        : allProducts.filter(
+            (product) => product.category === selectedCategory
+        );
+
+    const productTypes = [
+        ...new Set(
+            matchingProducts
+                .map((product) => product.productType)
+                .filter((type) => typeof type === "string" && type.trim())
+        )
+    ].sort((a, b) => a.localeCompare(b));
+
+    productTypeFilter.innerHTML =
+        `<option value="all">All Product Types</option>` +
+        productTypes
+            .map((type) => `<option value="${type}">${type}</option>`)
+            .join("");
 }
 
 function filterProducts() {
-    const selectedBranch = document.getElementById("branchFilter").value;
-    const selectedCategory = document.getElementById("categoryFilter").value;
+    const categoryFilter = document.getElementById("categoryFilter");
+    const productTypeFilter = document.getElementById("productTypeFilter");
+
+    if (!categoryFilter || !productTypeFilter) return;
+
+    const selectedCategory = categoryFilter.value;
+    const selectedProductType = productTypeFilter.value;
 
     let filtered = allProducts;
 
-    if (selectedBranch !== "all") {
-        filtered = filtered.filter((p) => p.branch === selectedBranch);
+    if (selectedCategory !== "all") {
+        filtered = filtered.filter(
+            (product) => product.category === selectedCategory
+        );
     }
 
-    if (selectedCategory !== "all") {
-        filtered = filtered.filter((p) => p.category === selectedCategory);
+    if (selectedProductType !== "all") {
+        filtered = filtered.filter(
+            (product) => product.productType === selectedProductType
+        );
     }
 
     renderProducts(filtered);
 }
+
 
 function renderProducts(productsToRender) {
     const container = document.getElementById("productsGrid");
@@ -97,7 +146,7 @@ function renderProducts(productsToRender) {
     container.innerHTML = "";
 
     if (productsToRender.length === 0) {
-        container.innerHTML = `<h3 style="grid-column: 1/-1; color: var(--muted); text-align: center;">Koi products nahi mile.</h3>`;
+        container.innerHTML = `<h3 style="grid-column: 1/-1; color: var(--muted); text-align: center;">No Products Found.</h3>`;
         return;
     }
 

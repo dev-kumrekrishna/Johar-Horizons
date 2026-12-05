@@ -151,7 +151,7 @@
 
                 <!-- Dynamic Badges (Hidden if empty in DB) -->
                 <div class="pd-meta-badges" id="pdMetaBadges" style="display: none;">
-                    <span class="pd-badge pd-badge-branch" id="pdBranch" style="display: none;"></span>
+                    <span class="pd-badge pd-badge-cat" id="pdProductType" style="display: none;"></span>
                     <span class="pd-badge pd-badge-cat" id="pdCategory" style="display: none;"></span>
                     <span class="pd-badge pd-badge-stock" id="pdStockBadge" style="display: none;"></span>
                 </div>
@@ -173,6 +173,16 @@
                         <span class="pd-off-text" id="pdOffText" style="display: none;"></span>
                     </div>
                 </div>
+
+                <!-- Product Color Variants -->
+<div class="pd-option-block" id="pdColorBlock" style="display: none;">
+    <div class="pd-option-head">
+        <span>Select Color</span>
+        <small id="pdSelectedColorText"></small>
+    </div>
+
+    <div class="pd-color-list" id="pdColorList"></div>
+</div>
 
                 <!-- Size / Variant Selector (ONLY shown if sizes exist in Firestore) -->
                 <div class="pd-option-block" id="pdSizeBlock" style="display: none;">
@@ -274,6 +284,22 @@
 
             </div>
         </section>
+
+        <!-- Admin Linked Products -->
+<section
+    id="linkedProductsSection"
+    class="pd-reco-section"
+    style="display: none;"
+>
+    <div class="pd-reco-header">
+        <div>
+            <p class="section-label">COMPLETE THE LOOK</p>
+            <h2>Related Products</h2>
+        </div>
+    </div>
+
+    <div class="pd-reco-grid" id="linkedProductsGrid"></div>
+</section>
 
         <!-- ========================= SIMILAR PRODUCTS ========================= -->
         <section id="similarSection" class="pd-reco-section" style="display: none;">

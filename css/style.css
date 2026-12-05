@@ -1448,13 +1448,13 @@ a {
     }
 
     .product-card {
-        flex: 0 0 clamp(210px, 62vw, 240px);
-        width: clamp(210px, 62vw, 240px);
-        min-width: unset;
-        max-width: unset;
-        padding: 15px;
-        border-radius: 15px;
-    }
+    flex: 0 0 clamp(190px, 56vw, 220px);
+    width: clamp(190px, 56vw, 220px);
+    min-width: unset;
+    max-width: unset;
+    padding: 15px;
+    border-radius: 15px;
+}
 
     .product-img {
         margin-bottom: 14px;
