@@ -771,6 +771,12 @@
         const name = product.name || product.title || "Untitled Product";
         const price = Number(product.price ?? product.salePrice ?? 0);
         const oldPrice = product.compareAtPrice ?? product.originalPrice ?? null;
+        const mrp = Number(oldPrice || 0);
+        const hasDiscount = mrp > price && price > 0;
+
+        const discountPercent = hasDiscount
+            ? Math.round(((mrp - price) / mrp) * 100)
+            : 0;
         const stock =
             product.stock === undefined || product.stock === null
                 ? null
@@ -793,12 +799,18 @@
                 </button>
 
                 <a
-                    href="product-details.html?id=${encodeURIComponent(product.id)}"
-                    class="product-img"
-                    aria-label="View ${esc(name)}"
-                >
-                    ${imageHTML}
-                </a>
+    href="product-details.html?id=${encodeURIComponent(product.id)}"
+    class="product-img"
+    aria-label="View ${esc(name)}"
+>
+    ${hasDiscount ? `
+        <span class="product-discount-badge">
+            -${discountPercent}%
+        </span>
+    ` : ""}
+
+    ${imageHTML}
+</a>
 
                 <div class="product-details">
                     <div>
@@ -1264,27 +1276,43 @@
         document.body.classList.remove("jh-cart-open");
     }
 
-    async function handleCheckout() {
-        if (!currentItems.length) {
-            closeCart();
-            window.showCustomPopup(
-                "Your Cart is Empty",
-                "Looks like you haven't added any items yet. Explore our shop to get started.",
-                POPUP_IMAGES.emptyCart,
-                "Browse Products",
-                "products.html"
-            );
-            return;
-        }
-
+    
+async function handleCheckout() {
+    if (!currentItems.length) {
         closeCart();
+
         window.showCustomPopup(
-            "Cart Saved",
-            "Your cart is safely saved in your account. Checkout and payment integration will be live soon.",
-            POPUP_IMAGES.success,
-            "Continue Shopping"
+            "Your Cart is Empty",
+            "Looks like you haven't added any items yet. Explore our shop to get started.",
+            POPUP_IMAGES.emptyCart,
+            "Browse Products",
+            "products.html"
         );
+
+        return;
     }
+
+    const checkoutItems = currentItems.map(item => ({
+        productId: item.productId || item.id,
+        name: item.name || "Product",
+        price: Number(item.price || 0),
+        quantity: Math.max(1, Number(item.quantity || 1)),
+        image: item.image || "",
+        color: item.color || null,
+        size: item.size || null
+    }));
+
+    localStorage.setItem(
+        "jh_checkout_items",
+        JSON.stringify(checkoutItems)
+    );
+
+    closeCart();
+
+    window.location.href = "checkout.html?mode=cart";
+}
+
+
 
     function renderCart() {
         ensureCartDrawer();

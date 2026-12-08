@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Checkout | Johar Horizons</title>
+  <link rel="stylesheet" href="css/checkout.css">
+</head>
+<body>
+  <header class="checkout-header"><a href="products.html">← Continue shopping</a><strong>JOHAR <span>HORIZONS</span></strong><span>Secure Checkout</span></header>
+  <main class="checkout-wrap">
+    <div class="checkout-heading"><p>JOHAR SHOP</p><h1>Checkout</h1><span>Three simple steps to confirm your order.</span></div>
+    <div class="stepper" aria-label="Checkout progress">
+      <div class="step active" data-step-indicator="1"><b>1</b><span>Address</span></div><div class="step-line"></div>
+      <div class="step" data-step-indicator="2"><b>2</b><span>Order details</span></div><div class="step-line"></div>
+      <div class="step" data-step-indicator="3"><b>3</b><span>Payment</span></div>
+    </div>
+    <div id="checkoutNotice" class="notice" hidden></div>
+    <section class="panel step-panel" data-step-panel="1">
+      <h2>Confirm delivery address</h2>
+      <p class="muted">Choose where you want your order delivered.</p>
+      <div id="savedAddressList"><p class="muted">Loading saved addresses…</p></div>
+      <button type="button" class="outline-btn" id="showNewAddress">＋ Add new address</button>
+      <form id="newAddressForm" hidden>
+        <div class="form-grid">
+          <label>Address label<input name="label" placeholder="Home / Work" required></label>
+          <label>Full name<input name="fullName" autocomplete="name" required></label>
+          <label>Phone<input name="phone" type="tel" inputmode="numeric" required></label>
+          <label>House / Street<input name="street" required></label>
+          <label>Area / Landmark<input name="locality"></label>
+          <label>City / Village<input name="city" required></label>
+          <label>State<input name="state" required></label>
+          <label>PIN code<input name="pincode" inputmode="numeric" maxlength="6" required></label>
+          <label>Country<input name="country" value="India" required></label>
+        </div>
+        <label class="default-check"><input type="checkbox" name="isDefault"> Set as default address</label>
+        <button class="primary-btn" type="submit" id="saveAddressBtn">Save address to account</button>
+      </form>
+      <button class="primary-btn next-btn" id="addressContinue" disabled>Confirm address &amp; continue →</button>
+    </section>
+    <section class="panel step-panel" data-step-panel="2" hidden>
+      <h2>Confirm your order</h2><p class="muted">Check each product, quantity, size and colour before proceeding.</p>
+      <div id="checkoutItems"></div>
+      <div class="bill-row"><span>Products subtotal</span><strong id="subtotalStep2">₹0</strong></div>
+      <button class="outline-btn back-btn" data-go-step="1">← Back to address</button>
+      <button class="primary-btn next-btn" id="orderContinue">Confirm details &amp; continue to payment →</button>
+    </section>
+    <section class="panel step-panel" data-step-panel="3" hidden>
+      <h2>Payment &amp; estimated total</h2>
+      <div class="confirm-address" id="paymentAddress"></div>
+      <div id="paymentItems"></div>
+      <div class="bill-row"><span>Products subtotal</span><strong id="subtotal">₹0</strong></div>
+      <div class="bill-row"><span>Shipping</span><strong class="free-shipping">FREE</strong></div>
+      <div class="bill-row grand"><span>Estimated total</span><strong id="grandTotal">₹0</strong></div>
+      <p class="muted small">Shipping is currently free. No courier partner selection is required.</p>
+      <h2 class="payment-title">Choose payment method</h2>
+      <label class="payment-choice"><input type="radio" name="paymentMethod" value="COD" checked> Cash on Delivery</label>
+      <label class="payment-choice"><input type="radio" name="paymentMethod" value="UPI"> UPI / Online payment</label>
+      <p id="paymentHelp" class="muted small">COD order will be submitted after confirmation.</p>
+      <button class="outline-btn back-btn" data-go-step="2">← Back to order details</button>
+      <button class="primary-btn place-order" id="placeOrderBtn">Place order · <span id="buttonTotal">₹0</span></button>
+    </section>
+  </main>
+  <script type="module" src="js/config.js"></script>
+  <script type="module" src="js/checkout.js"></script>
+</body>
+</html>

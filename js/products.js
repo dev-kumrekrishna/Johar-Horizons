@@ -155,6 +155,17 @@ function renderProducts(productsToRender) {
             const name = p.name || p.title || "Untitled Product";
             const image = getResolvedProductImage(p);
             const price = Number(p.price ?? p.salePrice ?? 0).toLocaleString("en-IN");
+            const originalPrice = Number(p.compareAtPrice ?? 0);
+
+const hasDiscount = originalPrice > Number(p.price ?? p.salePrice ?? 0);
+
+const discountPercent = hasDiscount
+    ? Math.round(
+        ((originalPrice - Number(p.price ?? p.salePrice ?? 0)) / originalPrice) * 100
+      )
+    : 0;
+
+const formattedOriginalPrice = originalPrice.toLocaleString("en-IN");
             const isOutOfStock = p.stock !== undefined && p.stock !== null && Number(p.stock) <= 0;
 
             const imageHTML = image
@@ -167,14 +178,30 @@ function renderProducts(productsToRender) {
                     <i class="ri-heart-line"></i>
                 </button>
 
-                <a href="product-details.html?id=${encodeURIComponent(p.id)}" class="product-img" aria-label="View ${name}">
-                    ${imageHTML}
-                </a>
+                <a
+    href="product-details.html?id=${encodeURIComponent(p.id)}"
+    class="product-img"
+    aria-label="View ${name}"
+>
+    ${imageHTML}
+
+    ${hasDiscount ? `
+        <span class="product-discount-badge">
+            -${discountPercent}%
+        </span>
+    ` : ""}
+</a>
 
                 <div class="product-details">
                     <div class="product-meta">
                         <h3>${name}</h3>
+                        <div class="product-price-wrap">
                         <p class="price">₹${price}</p>
+
+    ${hasDiscount ? `
+        <span class="original-price">₹${formattedOriginalPrice}</span>
+    ` : ""}
+</div>
                         ${isOutOfStock ? `<small class="stock-out">Out of stock</small>` : ""}
                     </div>
 

@@ -1164,6 +1164,39 @@ a {
     background: rgba(255, 85, 85, 0.1);
 }
 
+
+.dynamic-products-grid .product-card,
+.products-grid .product-card {
+    position: relative;
+}
+
+.product-discount-badge {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    z-index: 3;
+
+    padding: 7px 12px;
+    border-radius: 50px;
+
+    background: #08fb8f;
+    color: #03140c;
+
+    font-size: 0.78rem;
+    font-weight: 800;
+    line-height: 1;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+@media (max-width: 768px) {
+    .product-discount-badge {
+        top: 8px;
+        left: 8px;
+        padding: 6px 9px;
+        font-size: 0.68rem;
+    }
+}
+
 /* =========================================
    RESPONSIVE BREAKPOINTS (CLEAN & MERGED)
 ========================================= */

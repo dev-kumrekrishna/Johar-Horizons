@@ -20,6 +20,7 @@ const POPUP_ICONS = {
 };
 
 let selectedColor = null;
+let selectedColorImage = null;
 let currentUser = null;
 let currentProduct = null;
 let allProducts = [];
@@ -182,28 +183,57 @@ function showErrorState() {
     document.getElementById("pdError").style.display = "flex";
 }
 
+
 function renderLinkedProducts(current, products) {
     const section = document.getElementById("linkedProductsSection");
     const grid = document.getElementById("linkedProductsGrid");
 
-    const linkedIds = Array.isArray(current.relatedProductIds)
+    if (!section || !grid) return;
+
+    // Automatically find products uploaded in the same batch
+    const batchProducts = current.groupId
+        ? products
+            .filter(product =>
+                product.groupId === current.groupId &&
+                product.id !== current.id
+            )
+            .sort((a, b) =>
+                Number(a.groupOrder || 0) -
+                Number(b.groupOrder || 0)
+            )
+        : [];
+
+    // Keep old manually linked products as fallback
+    const relatedIds = Array.isArray(current.relatedProductIds)
         ? current.relatedProductIds
         : [];
 
-    const linkedProducts = linkedIds
-        .map((id) => products.find((product) => product.id === id))
-        .filter(Boolean);
+    const manualProducts = relatedIds
+        .map(id => products.find(product => product.id === id))
+        .filter(product =>
+            product &&
+            product.id !== current.id &&
+            !batchProducts.some(item => item.id === product.id)
+        );
+
+    const linkedProducts = [
+        ...batchProducts,
+        ...manualProducts
+    ];
 
     if (!linkedProducts.length) {
         section.style.display = "none";
+        grid.innerHTML = "";
         return;
     }
 
     section.style.display = "block";
 
-    grid.innerHTML = linkedProducts.map((product) => {
+    grid.innerHTML = linkedProducts.map(product => {
         const image = getPrimaryImage(product);
-        const price = formatINR(product.price || 0);
+        const price = formatINR(
+            Number(product.price ?? product.salePrice ?? 0)
+        );
 
         return `
             <a
@@ -211,16 +241,20 @@ function renderLinkedProducts(current, products) {
                 href="product-details.html?id=${encodeURIComponent(product.id)}"
             >
                 <div class="pd-linked-product-image">
-                    <img
-                        src="${esc(image)}"
-                        alt="${esc(product.name || "Related product")}"
-                        loading="lazy"
-                    >
+                    ${
+                        image
+                            ? `<img
+                                src="${esc(image)}"
+                                alt="${esc(product.name || "Product")}"
+                                loading="lazy"
+                            >`
+                            : `<div class="pd-img-placeholder">JH</div>`
+                    }
                 </div>
 
                 <div class="pd-linked-product-info">
-                    <span>Related Product</span>
-                    <h3>${esc(product.name || "Product")}</h3>
+            
+                    <h3>${esc(product.name || product.title || "Product")}</h3>
                     <strong>${price}</strong>
                 </div>
 
@@ -229,6 +263,7 @@ function renderLinkedProducts(current, products) {
         `;
     }).join("");
 }
+
 
 /* =========================================
    RENDER ONLY ADMIN-PROVIDED PRODUCT DATA
@@ -426,92 +461,34 @@ function renderGallery(product, name) {
     setActiveImage(images[0], 0);
 }
 
+
 function renderColorVariants(product, name) {
-    const variants = getColorVariants(product);
-    const block = document.getElementById("pdColorBlock");
-    const list = document.getElementById("pdColorList");
-    const label = document.getElementById("pdSelectedColorText");
+    const colorBlock = document.getElementById("pdColorBlock");
 
-    if (variants.length <= 1) {
-    block.style.display = "none";
-    selectedColor = variants[0]?.name || null;
-
-    // Single color: directly show its images.
-    const onlyVariant = variants[0];
-
-    if (onlyVariant?.images?.length) {
-        renderGallery({
-            ...product,
-            images: onlyVariant.images,
-            image: onlyVariant.images[0]
-        }, name);
-    } else {
-        renderGallery(product, name);
+    // Old color-variant selector completely disabled
+    if (colorBlock) {
+        colorBlock.style.display = "none";
     }
 
-    return;
-}
+    const colorList = document.getElementById("pdColorList");
+    if (colorList) colorList.innerHTML = "";
 
-    block.style.display = "flex";
+    const selectedColorLabel =
+        document.getElementById("pdSelectedColorText");
 
-    selectedColor = variants[0].name;
-
-    function selectColor(variant) {
-        selectedColor = variant.name;
-
-        label.textContent = `Selected: ${selectedColor}`;
-
-        list.querySelectorAll(".pd-color-chip").forEach((button) => {
-            button.classList.toggle(
-                "active",
-                button.dataset.color === selectedColor
-            );
-        });
-
-        const colorProduct = {
-            ...product,
-            images: variant.images.length
-                ? variant.images
-                : getAllProductImages(product),
-            image: variant.images[0] || product.image
-        };
-
-        renderGallery(colorProduct, name);
+    if (selectedColorLabel) {
+        selectedColorLabel.textContent = "";
     }
 
-    list.innerHTML = variants.map((variant) => {
-        const firstImage = variant.images[0] || getPrimaryImage(product);
+    // No color selection for batch products
+    selectedColor = null;
 
-        return `
-            <button
-                type="button"
-                class="pd-color-chip"
-                data-color="${esc(variant.name)}"
-                aria-label="Select ${esc(variant.name)}"
-            >
-                ${
-                    firstImage
-                        ? `<img src="${esc(firstImage)}" alt="${esc(variant.name)}">`
-                        : `<span class="pd-color-no-image"></span>`
-                }
+    // Gallery belongs to the currently opened product
+    selectedColorImage = getPrimaryImage(product) || "";
 
-                <span>${esc(variant.name)}</span>
-            </button>
-        `;
-    }).join("");
-
-    list.querySelectorAll(".pd-color-chip").forEach((button) => {
-        button.addEventListener("click", () => {
-            const variant = variants.find(
-                (item) => item.name === button.dataset.color
-            );
-
-            if (variant) selectColor(variant);
-        });
-    });
-
-    selectColor(variants[0]);
+    renderGallery(product, name);
 }
+
 
 function renderSizes(product) {
     const sizeBlock = document.getElementById("pdSizeBlock");
@@ -976,18 +953,47 @@ function bindPageInteractions() {
         }
     });
 
-    const handleAddCart = async () => {
-        if (!currentProduct) return;
-        if (window.addProductToCart) {
-            await window.addProductToCart(currentProduct.id);
-        }
-    };
+    
+const handleAddCart = async () => {
+    if (!currentProduct) return;
+
+    if (window.addProductToCart) {
+        await window.addProductToCart(currentProduct.id, {
+            size: selectedSize,
+            image: getPrimaryImage(currentProduct),
+            quantity: quantity
+        });
+    }
+};
+
     document.getElementById("pdAddCartBtn")?.addEventListener("click", handleAddCart);
     document.getElementById("pdMobileAddCart")?.addEventListener("click", handleAddCart);
 
-    const handleBuyNow = () => openShiprocketCheckout();
-    document.getElementById("pdBuyNowBtn")?.addEventListener("click", handleBuyNow);
-    document.getElementById("pdMobileBuyNow")?.addEventListener("click", handleBuyNow);
+    
+const handleBuyNow = () => {
+    if (!currentProduct) return;
+
+    const checkoutItem = {
+        productId: currentProduct.id,
+        name: currentProduct.name || currentProduct.title || "Product",
+        price: Number(currentProduct.price ?? currentProduct.salePrice ?? 0),
+        quantity: Math.max(1, Number(quantity || 1)),
+        
+image: getPrimaryImage(currentProduct) || "",
+size: selectedSize || null
+
+    };
+
+    localStorage.setItem(
+        "jh_checkout_items",
+        JSON.stringify([checkoutItem])
+    );
+
+    window.location.href = "checkout.html?mode=single";
+};
+
+document.getElementById("pdBuyNowBtn")?.addEventListener("click", handleBuyNow);
+document.getElementById("pdMobileBuyNow")?.addEventListener("click", handleBuyNow);
 
     document.getElementById("pdWishlistBtn")?.addEventListener("click", toggleDetailWishlist);
 

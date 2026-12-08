@@ -105,6 +105,37 @@
         }
     }
 
+    .product-price-wrap {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.original-price {
+    color: #00e88f;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-decoration: line-through;
+    font-weight: 500;
+}
+
+.product-discount-badge {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 2;
+
+    background: #00e88f;
+    color: #001b12;
+
+    padding: 6px 10px;
+    border-radius: 20px;
+
+    font-size: 12px;
+    font-weight: 800;
+}
+
     /* Mobile (<= 768px): Exact 2 cards side-by-side, then stack downward */
     @media (max-width: 768px) {
         .products-page-section {

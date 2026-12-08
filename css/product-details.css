@@ -973,6 +973,67 @@
     font-size: 1.2rem;
 }
 
+
+/* Minimal related product cards */
+
+#linkedProductsGrid.pd-reco-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+#linkedProductsGrid .pd-linked-product-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    width: 230px;
+    max-width: 100%;
+    min-width: 0;
+
+    padding: 8px;
+    border-radius: 12px;
+}
+
+/* Small product image */
+#linkedProductsGrid .pd-linked-product-image {
+    width: 58px;
+    height: 64px;
+    flex: 0 0 58px;
+    border-radius: 8px;
+}
+
+/* Compact text */
+#linkedProductsGrid .pd-linked-product-info {
+    flex: 1;
+    min-width: 0;
+}
+
+#linkedProductsGrid .pd-linked-product-info > span {
+    display: none;
+}
+
+#linkedProductsGrid .pd-linked-product-info h3 {
+    font-size: 12px;
+    line-height: 1.35;
+    font-weight: 500;
+    margin: 0 0 4px;
+
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+#linkedProductsGrid .pd-linked-product-info strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#linkedProductsGrid .pd-linked-product-card > i {
+    display: none;
+}
+
 /* =========================================
    RESPONSIVE BREAKPOINTS
 ========================================= */
