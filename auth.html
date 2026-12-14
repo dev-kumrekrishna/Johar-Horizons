@@ -148,57 +148,159 @@
                         <p class="switch-auth-text">Don't have an account? <button type="button" data-auth-target="signup">Create one</button></p>
                     </div>
 
-                    <!-- SIGNUP PANEL -->
-                    <div class="auth-panel" id="signup-panel">
-                        <div class="auth-panel-head">
-                            <div class="panel-icon"><i class="ri-user-add-line"></i></div>
-                            <p class="panel-eyebrow">JOIN THE HUB</p>
-                            <h2>Create your account.</h2>
-                            <p>Start your journey and become part of the Johar Horizons.</p>
-                        </div>
+                    
+<!-- SIGNUP PANEL -->
+<div class="auth-panel" id="signup-panel">
 
-                        <form class="auth-form" id="signup-form">
-                            <div class="input-group">
-                                <label for="signup-name">Full Name</label>
-                                <div class="input-box">
-                                    <i class="ri-user-3-line"></i>
-                                    <input type="text" id="signup-name" name="name" placeholder="Your full name" required>
-                                </div>
-                            </div>
+    <div id="signup-fields">
+        <div class="auth-panel-head">
+            <div class="panel-icon"><i class="ri-user-add-line"></i></div>
+            <p class="panel-eyebrow">JOIN THE HUB</p>
+            <h2>Create your account.</h2>
+            <p>Start your journey and become part of Johar Horizons.</p>
+        </div>
 
-                            <div class="input-group">
-                                <label for="signup-email">Email Address</label>
-                                <div class="input-box">
-                                    <i class="ri-mail-line"></i>
-                                    <input type="email" id="signup-email" name="email" placeholder="you@example.com" required>
-                                </div>
-                            </div>
+        <form class="auth-form" id="signup-form">
 
-                            <div class="input-group">
-                                <label for="signup-password">Create Password</label>
-                                <div class="input-box password-box">
-                                    <i class="ri-lock-2-line"></i>
-                                    <input type="password" id="signup-password" name="password" placeholder="Minimum 6 characters" minlength="6" required>
-                                    <button type="button" class="password-toggle" aria-label="Show password">
-                                        <i class="ri-eye-line"></i>
-                                    </button>
-                                </div>
-                            </div>
+            <div class="input-group">
+                <label for="signup-name">Full Name</label>
+                <div class="input-box">
+                    <i class="ri-user-3-line"></i>
+                    <input
+                        type="text"
+                        id="signup-name"
+                        name="name"
+                        placeholder="Your full name"
+                        maxlength="100"
+                        required
+                    >
+                </div>
+            </div>
 
-                            <label class="terms-row">
-                                <input type="checkbox" required>
-                                <span class="checkmark"></span>
-                                <span>I agree to the <a href="#">Terms</a> and <a href="#">Privacy Policy</a>.</span>
-                            </label>
+            <div class="input-group">
+                <label for="signup-email">Email Address</label>
+                <div class="input-box">
+                    <i class="ri-mail-line"></i>
+                    <input
+                        type="email"
+                        id="signup-email"
+                        name="email"
+                        placeholder="you@example.com"
+                        required
+                    >
+                </div>
+            </div>
 
-                            <button type="submit" class="auth-submit">
-                                <span>Create Account</span>
-                                <i class="ri-arrow-right-line"></i>
-                            </button>
-                        </form>
+            <div class="input-group">
+                <label for="signup-password">Create Password</label>
+                <div class="input-box password-box">
+                    <i class="ri-lock-2-line"></i>
+                    <input
+                        type="password"
+                        id="signup-password"
+                        name="password"
+                        placeholder="Minimum 6 characters"
+                        minlength="6"
+                        maxlength="128"
+                        required
+                    >
+                    <button
+                        type="button"
+                        class="password-toggle"
+                        aria-label="Show password"
+                    >
+                        <i class="ri-eye-line"></i>
+                    </button>
+                </div>
+            </div>
 
-                        <p class="switch-auth-text">Already have an account? <button type="button" data-auth-target="login">Login</button></p>
-                    </div>
+            <label class="terms-row">
+                <input type="checkbox" required>
+                <span class="checkmark"></span>
+                <span>
+                    I agree to the
+                    <a href="#">Terms</a> and
+                    <a href="#">Privacy Policy</a>.
+                </span>
+            </label>
+
+            <button type="submit" class="auth-submit">
+                <span>Continue with Email Verification</span>
+                <i class="ri-arrow-right-line"></i>
+            </button>
+
+        </form>
+
+        <p class="switch-auth-text">
+            Already have an account?
+            <button type="button" data-auth-target="login">Login</button>
+        </p>
+    </div>
+
+    <!-- OTP VERIFICATION SECTION -->
+    <div id="otp-section" hidden>
+
+        <div class="auth-panel-head">
+            <div class="panel-icon">
+                <i class="ri-mail-check-line"></i>
+            </div>
+
+            <p class="panel-eyebrow">EMAIL VERIFICATION</p>
+            <h2>Check your inbox.</h2>
+
+            <p>
+                We've sent a 6-digit verification code to
+                <strong id="otp-email-text"></strong>.
+            </p>
+        </div>
+
+        <form class="auth-form" id="otp-form">
+
+            <div class="input-group">
+                <label for="signup-otp">Verification Code</label>
+
+                <div class="input-box">
+                    <i class="ri-shield-keyhole-line"></i>
+
+                    <input
+                        type="text"
+                        id="signup-otp"
+                        name="otp"
+                        placeholder="Enter 6-digit OTP"
+                        inputmode="numeric"
+                        autocomplete="one-time-code"
+                        pattern="[0-9]{6}"
+                        maxlength="6"
+                        required
+                    >
+                </div>
+            </div>
+
+            <button type="submit" class="auth-submit">
+                <span>Verify & Create Account</span>
+                <i class="ri-arrow-right-line"></i>
+            </button>
+
+        </form>
+
+        <div class="switch-auth-text">
+            Didn't receive the code?
+            <button type="button" id="resend-otp" disabled>
+                Resend code (60s)
+            </button>
+        </div>
+
+        <p class="switch-auth-text">
+            <button type="button" id="back-to-signup">
+                <i class="ri-arrow-left-line"></i>
+                Change signup details
+            </button>
+        </p>
+
+    </div>
+
+</div>
+
 
                 </div>
             </div>

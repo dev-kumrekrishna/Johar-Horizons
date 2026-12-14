@@ -308,6 +308,16 @@ body {
     transform: translateX(6px);
 }
 
+
+[hidden] {
+    display: none !important;
+}
+
+#otp-email-text {
+    overflow-wrap: anywhere;
+}
+
+
 .feature-icon {
     width: 48px;
     height: 48px;
