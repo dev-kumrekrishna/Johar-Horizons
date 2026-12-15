@@ -1,4 +1,3 @@
-
 import { auth, db } from "./config.js";
 
 import {
@@ -38,6 +37,7 @@ const esc = value =>
   }[char]));
 
 const STORAGE_ITEMS = "jh_checkout_items";
+const UPI_IDEMPOTENCY_STORAGE = "jh_upi_idempotency_key";
 
 const SHIPPING_FEE = 0;
 
@@ -85,6 +85,10 @@ function addressText(address) {
    CART / CHECKOUT STORAGE
 ===================================================== */
 
+function resetUPIIdempotencyKey() {
+  sessionStorage.removeItem(UPI_IDEMPOTENCY_STORAGE);
+}
+
 function getCheckoutItems() {
   try {
     const data = JSON.parse(
@@ -103,25 +107,13 @@ function saveItems() {
     STORAGE_ITEMS,
     JSON.stringify(items)
   );
+  resetUPIIdempotencyKey();
 }
 
 
 /* =====================================================
    PRODUCT VARIANTS — FIRESTORE
 ===================================================== */
-
-/*
-  Admin Panel currently saves product variants as:
-
-  product.sizes = ["M", "L", "XL"]
-
-  product.colors = [
-    { name: "White", images: [...] },
-    { name: "Black", images: [...] }
-  ]
-
-  Checkout fetches the actual product document.
-*/
 
 function normalizeSizes(raw) {
   if (!Array.isArray(raw)) return [];
@@ -160,13 +152,6 @@ function normalizeColors(raw) {
   )];
 }
 
-
-/*
-  Load each cart item's product document.
-
-  productId is preferred.
-  Existing cart items may use id instead.
-*/
 
 async function loadProductVariants() {
   const productCache = new Map();
@@ -212,11 +197,6 @@ async function loadProductVariants() {
         );
       }
 
-      /*
-        These are the exact variant fields
-        used by the current Admin Panel.
-      */
-
       item.availableSizes =
         normalizeSizes(product.sizes);
 
@@ -229,11 +209,6 @@ async function loadProductVariants() {
         product.stock === ""
           ? null
           : Number(product.stock);
-
-      /*
-        If current selection is no longer available,
-        select the first available option.
-      */
 
       if (item.availableSizes.length) {
         if (
@@ -258,11 +233,6 @@ async function loadProductVariants() {
       } else {
         item.color = null;
       }
-
-      /*
-        If stock is limited, don't allow quantity
-        to exceed the available stock.
-      */
 
       if (
         Number.isFinite(item.productStock) &&
@@ -329,11 +299,6 @@ function getQuantityLimit(item) {
     return stock;
   }
 
-  /*
-    If stock isn't configured,
-    allow customer-entered quantity.
-  */
-
   return 999;
 }
 
@@ -357,20 +322,9 @@ function renderVariantControl(
   selected,
   type
 ) {
-  /*
-    No available options:
-    don't show the variant section.
-  */
-
   if (!values.length) {
     return "";
   }
-
-  /*
-    Only one available option:
-    show the value directly.
-    No dropdown.
-  */
 
   if (values.length === 1) {
     return `
@@ -385,11 +339,6 @@ function renderVariantControl(
       </label>
     `;
   }
-
-  /*
-    Multiple available options:
-    show dropdown.
-  */
 
   return `
     <label class="variant-field">
@@ -580,10 +529,6 @@ function renderItems() {
     `;
   }).join("");
 
-
-  /*
-    Payment step order summary.
-  */
 
   paymentBox.innerHTML = items.map(item => `
     <article class="checkout-item">
@@ -828,6 +773,7 @@ function renderAddresses() {
         selectedAddressId
       );
 
+      resetUPIIdempotencyKey();
       updateContinueButtons();
     });
   });
@@ -953,7 +899,10 @@ $("orderContinue").addEventListener(
       return;
     }
 
-    saveItems();
+    localStorage.setItem(
+      STORAGE_ITEMS,
+      JSON.stringify(items)
+    );
     showStep(3);
   }
 );
@@ -1006,8 +955,6 @@ async function loadUser(currentUser) {
       ? userData.addresses
       : [];
 
-
-    /* Legacy saved address */
 
     if (
       !addresses.length &&
@@ -1197,6 +1144,8 @@ $("newAddressForm").addEventListener(
         freshAddress.id
       );
 
+      resetUPIIdempotencyKey();
+
       form.reset();
       form.hidden = true;
 
@@ -1227,11 +1176,6 @@ $("newAddressForm").addEventListener(
 const ORDER_API_URL =
   "https://jh-order-api.dev-kumrekrishna.workers.dev";
 
-const PAYMENT_API_URL =
-  "https://jh-payment-api.dev-kumrekrishna.workers.dev";
-
-
-/* Load Razorpay Checkout */
 
 function loadRazorpayScript() {
   return new Promise((resolve, reject) => {
@@ -1258,18 +1202,16 @@ function loadRazorpayScript() {
 }
 
 
-/* Idempotency key */
-
 function getUPIIdempotencyKey() {
   let key = sessionStorage.getItem(
-    "jh_upi_idempotency_key"
+    UPI_IDEMPOTENCY_STORAGE
   );
 
   if (!key) {
     key = crypto.randomUUID();
 
     sessionStorage.setItem(
-      "jh_upi_idempotency_key",
+      UPI_IDEMPOTENCY_STORAGE,
       key
     );
   }
@@ -1277,8 +1219,6 @@ function getUPIIdempotencyKey() {
   return key;
 }
 
-
-/* Create UPI order through Order Worker */
 
 async function createUPICheckout(address) {
   const token = await user.getIdToken();
@@ -1339,16 +1279,15 @@ async function createUPICheckout(address) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok || !data.success) {
+    resetUPIIdempotencyKey();
     throw new Error(
-      data.message || "Unable to create UPI order."
+      data.message || `Unable to create UPI order (HTTP ${response.status}).`
     );
   }
 
   return data;
 }
 
-
-/* Verify payment through Order Worker */
 
 async function verifyUPICheckout(
   orderId,
@@ -1387,7 +1326,7 @@ async function verifyUPICheckout(
     !response.ok ||
     data.success !== true ||
     data.verified !== true ||
-    data.paymentStatus !== "captured"
+    !["captured", "authorized"].includes(data.paymentStatus)
   ) {
     throw new Error(
       data.message ||
@@ -1399,15 +1338,11 @@ async function verifyUPICheckout(
 }
 
 
-/* Start UPI payment */
-
 async function startUPIPayment(address, button) {
-  const originalButtonHTML = `
-    Place order ·
-    <span id="buttonTotal">
-      ${money(total + SHIPPING_FEE)}
-    </span>
-  `;
+  const restoreButton = () => {
+    button.disabled = false;
+    button.innerHTML = `Place order · <span id="buttonTotal">${money(total + SHIPPING_FEE)}</span>`;
+  };
 
   button.disabled = true;
   button.textContent = "Connecting to UPI…";
@@ -1466,9 +1401,7 @@ async function startUPIPayment(address, button) {
             paymentResponse
           );
 
-          sessionStorage.removeItem(
-            "jh_upi_idempotency_key"
-          );
+          resetUPIIdempotencyKey();
 
           localStorage.removeItem(
             STORAGE_ITEMS
@@ -1496,15 +1429,13 @@ async function startUPIPayment(address, button) {
             true
           );
 
-          button.disabled = false;
-          button.innerHTML = originalButtonHTML;
+          restoreButton();
         }
       },
 
       modal: {
         ondismiss: function() {
-          button.disabled = false;
-          button.innerHTML = originalButtonHTML;
+          restoreButton();
 
           notice(
             `Payment window closed. Pending order reference: ${checkout.orderNumber}. Check payment status before trying again.`,
@@ -1525,8 +1456,7 @@ async function startUPIPayment(address, button) {
           response.error
         );
 
-        button.disabled = false;
-        button.innerHTML = originalButtonHTML;
+        restoreButton();
 
         notice(
           response.error?.description ||
@@ -1549,8 +1479,7 @@ async function startUPIPayment(address, button) {
       true
     );
 
-    button.disabled = false;
-    button.innerHTML = originalButtonHTML;
+    restoreButton();
   }
 }
 
@@ -1585,19 +1514,14 @@ $("placeOrderBtn").addEventListener(
       )?.value || "COD";
 
 
-    /*
-      UPI is not marked paid without
-      secure payment verification.
-    */
-
     if (method === "UPI") {
-  await startUPIPayment(
-    address,
-    $("placeOrderBtn")
-  );
+      await startUPIPayment(
+        address,
+        $("placeOrderBtn")
+      );
 
-  return;
-}
+      return;
+    }
 
     const button = $("placeOrderBtn");
 
@@ -1702,13 +1626,7 @@ $("placeOrderBtn").addEventListener(
       );
 
       button.disabled = false;
-
-      button.innerHTML = `
-        Place order ·
-        <span id="buttonTotal">
-          ${money(total + SHIPPING_FEE)}
-        </span>
-      `;
+      button.innerHTML = `Place order · <span id="buttonTotal">${money(total + SHIPPING_FEE)}</span>`;
     }
   }
 );
@@ -1742,11 +1660,6 @@ async function initializeCheckout() {
     showStep(1);
     return;
   }
-
-  /*
-    Wait for Firestore product variants
-    before rendering the order details.
-  */
 
   await loadProductVariants();
 
