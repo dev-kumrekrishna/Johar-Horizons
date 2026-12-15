@@ -1,9 +1,12 @@
 
 import { auth, db } from "./config.js";
 
+
 import {
     createUserWithEmailAndPassword,
-    signInWithEmailAndPassword
+    signInWithEmailAndPassword,
+    GoogleAuthProvider,
+    signInWithPopup
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
 
 import {
@@ -27,6 +30,74 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const resendButton = document.getElementById("resend-otp");
     const backSignupButton = document.getElementById("back-to-signup");
+
+    // ================= GOOGLE LOGIN =================
+
+    const googleButton = document.getElementById("google-login-btn");
+
+    if (googleButton) {
+        googleButton.addEventListener("click", async () => {
+
+            const originalHTML = googleButton.innerHTML;
+
+            googleButton.disabled = true;
+            googleButton.innerHTML =
+                '<i class="ri-loader-4-line ri-spin"></i> Connecting...';
+
+            try {
+                const provider = new GoogleAuthProvider();
+
+                provider.setCustomParameters({
+                    prompt: "select_account"
+                });
+
+                const result = await signInWithPopup(auth, provider);
+                const user = result.user;
+
+                // Check whether this user's Firestore profile already exists.
+                const userRef = doc(db, "users", user.uid);
+                const userSnapshot = await getDoc(userRef);
+
+                // Create profile only for a new user.
+                // Never overwrite an existing customer's role or data.
+                if (!userSnapshot.exists()) {
+                    await setDoc(userRef, {
+                        name: user.displayName || "",
+                        email: user.email || "",
+                        photoURL: user.photoURL || "",
+                        role: "customer",
+                        createdAt: serverTimestamp()
+                    });
+                }
+
+                window.location.href = "index.html";
+
+            } catch (error) {
+                console.error("Google Login Error:", error);
+
+                let message = "Google login failed. Please try again.";
+
+                if (error.code === "auth/popup-closed-by-user") {
+                    message = "Google sign-in window was closed.";
+                } else if (error.code === "auth/popup-blocked") {
+                    message = "Your browser blocked the Google sign-in popup.";
+                } else if (error.code === "auth/unauthorized-domain") {
+                    message = "This website domain is not authorized in Firebase.";
+                } else if (error.code === "auth/account-exists-with-different-credential") {
+                    message = "An account already exists with this email using another login method.";
+                } else if (error.message) {
+                    message = error.message;
+                }
+
+                alert(message);
+
+            } finally {
+                googleButton.disabled = false;
+                googleButton.innerHTML = originalHTML;
+            }
+        });
+    }
+
 
     let pendingSignup = null;
     let resendTimer = null;
