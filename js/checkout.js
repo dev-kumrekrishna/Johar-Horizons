@@ -1221,6 +1221,341 @@ $("newAddressForm").addEventListener(
 
 
 /* =====================================================
+   JOHAR HORIZONS — RAZORPAY UPI CHECKOUT
+===================================================== */
+
+const ORDER_API_URL =
+  "https://jh-order-api.dev-kumrekrishna.workers.dev";
+
+const PAYMENT_API_URL =
+  "https://jh-payment-api.dev-kumrekrishna.workers.dev";
+
+
+/* Load Razorpay Checkout */
+
+function loadRazorpayScript() {
+  return new Promise((resolve, reject) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
+
+    const script = document.createElement("script");
+
+    script.src =
+      "https://checkout.razorpay.com/v1/checkout.js";
+
+    script.onload = () => resolve(true);
+
+    script.onerror = () => {
+      reject(
+        new Error("Razorpay checkout could not be loaded.")
+      );
+    };
+
+    document.head.appendChild(script);
+  });
+}
+
+
+/* Idempotency key */
+
+function getUPIIdempotencyKey() {
+  let key = sessionStorage.getItem(
+    "jh_upi_idempotency_key"
+  );
+
+  if (!key) {
+    key = crypto.randomUUID();
+
+    sessionStorage.setItem(
+      "jh_upi_idempotency_key",
+      key
+    );
+  }
+
+  return key;
+}
+
+
+/* Create UPI order through Order Worker */
+
+async function createUPICheckout(address) {
+  const token = await user.getIdToken();
+
+  const checkoutItems = items.map(item => ({
+    productId: String(
+      item.productId || item.id || ""
+    ).trim(),
+
+    quantity: Math.max(
+      1,
+      Number(item.quantity || 1)
+    ),
+
+    color: item.color || null,
+    size: item.size || null
+  }));
+
+  if (
+    checkoutItems.some(item => !item.productId)
+  ) {
+    throw new Error(
+      "A product ID is missing. Please refresh your cart."
+    );
+  }
+
+  const idempotencyKey =
+    getUPIIdempotencyKey();
+
+  const response = await fetch(
+    `${ORDER_API_URL}/api/upi/create`,
+    {
+      method: "POST",
+
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`,
+        "Idempotency-Key": idempotencyKey
+      },
+
+      body: JSON.stringify({
+        items: checkoutItems,
+
+        address: {
+          fullName: address.fullName || "",
+          phone: address.phone || "",
+          street: address.street || "",
+          locality: address.locality || "",
+          city: address.city || "",
+          state: address.state || "",
+          pincode: address.pincode || "",
+          country: address.country || "India"
+        }
+      })
+    }
+  );
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok || !data.success) {
+    throw new Error(
+      data.message || "Unable to create UPI order."
+    );
+  }
+
+  return data;
+}
+
+
+/* Verify payment through Order Worker */
+
+async function verifyUPICheckout(
+  orderId,
+  paymentResponse
+) {
+  const token = await user.getIdToken();
+
+  const response = await fetch(
+    `${ORDER_API_URL}/api/upi/verify`,
+    {
+      method: "POST",
+
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      },
+
+      body: JSON.stringify({
+        orderId,
+
+        razorpay_order_id:
+          paymentResponse.razorpay_order_id,
+
+        razorpay_payment_id:
+          paymentResponse.razorpay_payment_id,
+
+        razorpay_signature:
+          paymentResponse.razorpay_signature
+      })
+    }
+  );
+
+  const data = await response.json().catch(() => ({}));
+
+  if (
+    !response.ok ||
+    data.success !== true ||
+    data.verified !== true ||
+    data.paymentStatus !== "captured"
+  ) {
+    throw new Error(
+      data.message ||
+      "Payment verification is not complete."
+    );
+  }
+
+  return data;
+}
+
+
+/* Start UPI payment */
+
+async function startUPIPayment(address, button) {
+  const originalButtonHTML = `
+    Place order ·
+    <span id="buttonTotal">
+      ${money(total + SHIPPING_FEE)}
+    </span>
+  `;
+
+  button.disabled = true;
+  button.textContent = "Connecting to UPI…";
+
+  try {
+    await loadRazorpayScript();
+
+    const checkout =
+      await createUPICheckout(address);
+
+    if (
+      !checkout.keyId ||
+      !checkout.razorpayOrder?.id
+    ) {
+      throw new Error(
+        "Payment details were not returned by the server."
+      );
+    }
+
+    const options = {
+      key: checkout.keyId,
+
+      amount: checkout.razorpayOrder.amount,
+
+      currency:
+        checkout.razorpayOrder.currency || "INR",
+
+      name: "JOHAR HORIZONS",
+
+      description:
+        `Order ${checkout.orderNumber}`,
+
+      order_id: checkout.razorpayOrder.id,
+
+      prefill: {
+        name: checkout.customer?.name || "",
+        email: checkout.customer?.email || "",
+        contact: checkout.customer?.contact || ""
+      },
+
+      notes: {
+        order_number: checkout.orderNumber
+      },
+
+      theme: {
+        color: "#F7E1CC"
+      },
+
+      handler: async function(paymentResponse) {
+        button.disabled = true;
+        button.textContent = "Verifying payment…";
+
+        try {
+          await verifyUPICheckout(
+            checkout.orderId,
+            paymentResponse
+          );
+
+          sessionStorage.removeItem(
+            "jh_upi_idempotency_key"
+          );
+
+          localStorage.removeItem(
+            STORAGE_ITEMS
+          );
+
+          notice(
+            `Payment successful! Order ID: ${checkout.orderNumber}`
+          );
+
+          button.textContent = "Payment successful";
+
+          setTimeout(() => {
+            location.href =
+              "profile.html#my-orders";
+          }, 1600);
+
+        } catch (error) {
+          console.error(
+            "UPI verification error:",
+            error
+          );
+
+          notice(
+            `${error.message} Order reference: ${checkout.orderNumber}. Please do not pay again until the payment status is confirmed.`,
+            true
+          );
+
+          button.disabled = false;
+          button.innerHTML = originalButtonHTML;
+        }
+      },
+
+      modal: {
+        ondismiss: function() {
+          button.disabled = false;
+          button.innerHTML = originalButtonHTML;
+
+          notice(
+            `Payment window closed. Pending order reference: ${checkout.orderNumber}. Check payment status before trying again.`,
+            true
+          );
+        }
+      }
+    };
+
+    const razorpay =
+      new window.Razorpay(options);
+
+    razorpay.on(
+      "payment.failed",
+      function(response) {
+        console.error(
+          "Razorpay payment failed:",
+          response.error
+        );
+
+        button.disabled = false;
+        button.innerHTML = originalButtonHTML;
+
+        notice(
+          response.error?.description ||
+          "Payment failed. Check the order status before retrying.",
+          true
+        );
+      }
+    );
+
+    razorpay.open();
+
+  } catch (error) {
+    console.error(
+      "UPI checkout error:",
+      error
+    );
+
+    notice(
+      error.message || "Unable to start UPI payment.",
+      true
+    );
+
+    button.disabled = false;
+    button.innerHTML = originalButtonHTML;
+  }
+}
+
+
+/* =====================================================
    PLACE COD ORDER
 ===================================================== */
 
@@ -1256,14 +1591,13 @@ $("placeOrderBtn").addEventListener(
     */
 
     if (method === "UPI") {
-      notice(
-        "Online UPI needs secure Razorpay/UPI backend verification. No payment has been marked received.",
-        true
-      );
+  await startUPIPayment(
+    address,
+    $("placeOrderBtn")
+  );
 
-      return;
-    }
-
+  return;
+}
 
     const button = $("placeOrderBtn");
 
