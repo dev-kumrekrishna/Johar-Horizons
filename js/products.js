@@ -64,6 +64,7 @@ function populateFilters() {
         "Tech Accessories",
         "Art, Gifts & Decor"
     ];
+    
 
     categoryFilter.innerHTML =
         `<option value="all">All Categories</option>` +
@@ -74,6 +75,16 @@ function populateFilters() {
             .join("");
 
     updateProductTypeOptions();
+
+    // Apply category passed through URL
+const requestedCategory = new URLSearchParams(window.location.search)
+    .get("category");
+
+if (requestedCategory && categories.includes(requestedCategory)) {
+    categoryFilter.value = requestedCategory;
+}
+
+updateProductTypeOptions();
 
     categoryFilter.addEventListener("change", () => {
         updateProductTypeOptions();
