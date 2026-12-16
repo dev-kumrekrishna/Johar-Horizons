@@ -7,10 +7,7 @@ import {
 import {
   doc,
   getDoc,
-  setDoc,
-  addDoc,
-  collection,
-  serverTimestamp
+  setDoc
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
 
@@ -38,8 +35,12 @@ const esc = value =>
 
 const STORAGE_ITEMS = "jh_checkout_items";
 const UPI_IDEMPOTENCY_STORAGE = "jh_upi_idempotency_key";
+const COD_IDEMPOTENCY_STORAGE = "jh_cod_idempotency_key";
 
 const SHIPPING_FEE = 0;
+
+const ORDER_API_URL =
+  "https://jh-order-api.dev-kumrekrishna.workers.dev";
 
 let user = null;
 let userData = {};
@@ -82,11 +83,12 @@ function addressText(address) {
 
 
 /* =====================================================
-   CART / CHECKOUT STORAGE
+   CART / CHECKOUT STORAGE & IDEMPOTENCY
 ===================================================== */
 
-function resetUPIIdempotencyKey() {
+function resetIdempotencyKeys() {
   sessionStorage.removeItem(UPI_IDEMPOTENCY_STORAGE);
+  sessionStorage.removeItem(COD_IDEMPOTENCY_STORAGE);
 }
 
 function getCheckoutItems() {
@@ -107,7 +109,7 @@ function saveItems() {
     STORAGE_ITEMS,
     JSON.stringify(items)
   );
-  resetUPIIdempotencyKey();
+  resetIdempotencyKeys();
 }
 
 
@@ -773,7 +775,7 @@ function renderAddresses() {
         selectedAddressId
       );
 
-      resetUPIIdempotencyKey();
+      resetIdempotencyKeys();
       updateContinueButtons();
     });
   });
@@ -1144,7 +1146,7 @@ $("newAddressForm").addEventListener(
         freshAddress.id
       );
 
-      resetUPIIdempotencyKey();
+      resetIdempotencyKeys();
 
       form.reset();
       form.hidden = true;
@@ -1170,12 +1172,63 @@ $("newAddressForm").addEventListener(
 
 
 /* =====================================================
-   JOHAR HORIZONS — RAZORPAY UPI CHECKOUT
+   SHARED CHECKOUT PAYLOAD & IDEMPOTENCY HELPERS
 ===================================================== */
 
-const ORDER_API_URL =
-  "https://jh-order-api.dev-kumrekrishna.workers.dev";
+function buildCheckoutPayload(address) {
+  const checkoutItems = items.map(item => ({
+    productId: String(
+      item.productId || item.id || ""
+    ).trim(),
 
+    quantity: Math.max(
+      1,
+      Number(item.quantity || 1)
+    ),
+
+    color: item.color || null,
+    size: item.size || null
+  }));
+
+  if (
+    checkoutItems.some(item => !item.productId)
+  ) {
+    throw new Error(
+      "A product ID is missing. Please refresh your cart."
+    );
+  }
+
+  return {
+    items: checkoutItems,
+
+    address: {
+      fullName: address.fullName || "",
+      phone: address.phone || "",
+      street: address.street || "",
+      locality: address.locality || "",
+      city: address.city || "",
+      state: address.state || "",
+      pincode: address.pincode || "",
+      country: address.country || "India"
+    }
+  };
+}
+
+function getOrCreateIdempotencyKey(storageKey) {
+  let key = sessionStorage.getItem(storageKey);
+
+  if (!key) {
+    key = crypto.randomUUID();
+    sessionStorage.setItem(storageKey, key);
+  }
+
+  return key;
+}
+
+
+/* =====================================================
+   JOHAR HORIZONS — RAZORPAY UPI CHECKOUT
+===================================================== */
 
 function loadRazorpayScript() {
   return new Promise((resolve, reject) => {
@@ -1202,51 +1255,11 @@ function loadRazorpayScript() {
 }
 
 
-function getUPIIdempotencyKey() {
-  let key = sessionStorage.getItem(
-    UPI_IDEMPOTENCY_STORAGE
-  );
-
-  if (!key) {
-    key = crypto.randomUUID();
-
-    sessionStorage.setItem(
-      UPI_IDEMPOTENCY_STORAGE,
-      key
-    );
-  }
-
-  return key;
-}
-
-
 async function createUPICheckout(address) {
   const token = await user.getIdToken();
-
-  const checkoutItems = items.map(item => ({
-    productId: String(
-      item.productId || item.id || ""
-    ).trim(),
-
-    quantity: Math.max(
-      1,
-      Number(item.quantity || 1)
-    ),
-
-    color: item.color || null,
-    size: item.size || null
-  }));
-
-  if (
-    checkoutItems.some(item => !item.productId)
-  ) {
-    throw new Error(
-      "A product ID is missing. Please refresh your cart."
-    );
-  }
-
+  const payload = buildCheckoutPayload(address);
   const idempotencyKey =
-    getUPIIdempotencyKey();
+    getOrCreateIdempotencyKey(UPI_IDEMPOTENCY_STORAGE);
 
   const response = await fetch(
     `${ORDER_API_URL}/api/upi/create`,
@@ -1259,27 +1272,14 @@ async function createUPICheckout(address) {
         "Idempotency-Key": idempotencyKey
       },
 
-      body: JSON.stringify({
-        items: checkoutItems,
-
-        address: {
-          fullName: address.fullName || "",
-          phone: address.phone || "",
-          street: address.street || "",
-          locality: address.locality || "",
-          city: address.city || "",
-          state: address.state || "",
-          pincode: address.pincode || "",
-          country: address.country || "India"
-        }
-      })
+      body: JSON.stringify(payload)
     }
   );
 
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok || !data.success) {
-    resetUPIIdempotencyKey();
+    sessionStorage.removeItem(UPI_IDEMPOTENCY_STORAGE);
     throw new Error(
       data.message || `Unable to create UPI order (HTTP ${response.status}).`
     );
@@ -1401,7 +1401,7 @@ async function startUPIPayment(address, button) {
             paymentResponse
           );
 
-          resetUPIIdempotencyKey();
+          resetIdempotencyKeys();
 
           localStorage.removeItem(
             STORAGE_ITEMS
@@ -1485,7 +1485,92 @@ async function startUPIPayment(address, button) {
 
 
 /* =====================================================
-   PLACE COD ORDER
+   JOHAR HORIZONS — COD CHECKOUT (VIA ORDER WORKER)
+===================================================== */
+
+async function createCODCheckout(address) {
+  const token = await user.getIdToken();
+  const payload = buildCheckoutPayload(address);
+  const idempotencyKey =
+    getOrCreateIdempotencyKey(COD_IDEMPOTENCY_STORAGE);
+
+  const response = await fetch(
+    `${ORDER_API_URL}/api/orders`,
+    {
+      method: "POST",
+
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`,
+        "Idempotency-Key": idempotencyKey
+      },
+
+      body: JSON.stringify(payload)
+    }
+  );
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok || !data.success) {
+    sessionStorage.removeItem(COD_IDEMPOTENCY_STORAGE);
+    throw new Error(
+      data.message || `Order could not be submitted (HTTP ${response.status}).`
+    );
+  }
+
+  return data;
+}
+
+async function startCODOrder(address, button) {
+  const restoreButton = () => {
+    button.disabled = false;
+    button.innerHTML = `Place order · <span id="buttonTotal">${money(total + SHIPPING_FEE)}</span>`;
+  };
+
+  button.disabled = true;
+  button.textContent = "Submitting order…";
+
+  try {
+    calculateTotal();
+
+    const orderResult =
+      await createCODCheckout(address);
+
+    resetIdempotencyKeys();
+
+    localStorage.removeItem(
+      STORAGE_ITEMS
+    );
+
+    notice(
+      `Order placed successfully! Order ID: ${orderResult.orderNumber}`
+    );
+
+    button.textContent = "Order placed";
+
+    setTimeout(() => {
+      location.href =
+        "profile.html#my-orders";
+    }, 1400);
+
+  } catch (error) {
+    console.error(
+      "COD order create failed:",
+      error
+    );
+
+    notice(
+      error.message || "Order could not be submitted. Please try again.",
+      true
+    );
+
+    restoreButton();
+  }
+}
+
+
+/* =====================================================
+   PLACE ORDER BUTTON
 ===================================================== */
 
 $("placeOrderBtn").addEventListener(
@@ -1507,127 +1592,23 @@ $("placeOrderBtn").addEventListener(
       return;
     }
 
-
     const method =
       document.querySelector(
         'input[name="paymentMethod"]:checked'
       )?.value || "COD";
-
 
     if (method === "UPI") {
       await startUPIPayment(
         address,
         $("placeOrderBtn")
       );
-
       return;
     }
 
-    const button = $("placeOrderBtn");
-
-    button.disabled = true;
-    button.textContent = "Submitting order…";
-
-
-    try {
-      calculateTotal();
-
-      const safeItems = items.map(item => ({
-        productId: String(
-          item.productId || item.id || ""
-        ),
-
-        name: String(
-          item.name || "Product"
-        ),
-
-        price: Number(
-          item.price || 0
-        ),
-
-        quantity: Math.max(
-          1,
-          Number(item.quantity || 1)
-        ),
-
-        image: String(
-          item.image || ""
-        ),
-
-        color: item.color || null,
-        size: item.size || null
-      }));
-
-
-      const order = {
-        userId: user.uid,
-        userEmail: user.email || "",
-
-        items: safeItems,
-
-        itemsCount: safeItems.reduce(
-          (sum, item) =>
-            sum + item.quantity,
-          0
-        ),
-
-        subtotal: total,
-        shippingFee: SHIPPING_FEE,
-
-        totalPrice:
-          total + SHIPPING_FEE,
-
-        paymentMethod: "COD",
-        paymentStatus: "COD_PENDING",
-
-        status: "PROCESSING",
-
-        shippingDetails: {
-          ...address,
-          address: addressText(address)
-        },
-
-        createdAt: serverTimestamp()
-      };
-
-
-      const orderReference = await addDoc(
-        collection(db, "orders"),
-        order
-      );
-
-
-      localStorage.removeItem(
-        STORAGE_ITEMS
-      );
-
-
-      notice(
-        `Order placed successfully! Order ID: ${orderReference.id.slice(0, 8).toUpperCase()}`
-      );
-
-      button.textContent = "Order placed";
-
-
-      setTimeout(() => {
-        location.href =
-          "profile.html#my-orders";
-      }, 1400);
-
-    } catch (error) {
-      console.error(
-        "Order create failed:",
-        error
-      );
-
-      notice(
-        "Order could not be submitted. Please try again.",
-        true
-      );
-
-      button.disabled = false;
-      button.innerHTML = `Place order · <span id="buttonTotal">${money(total + SHIPPING_FEE)}</span>`;
-    }
+    await startCODOrder(
+      address,
+      $("placeOrderBtn")
+    );
   }
 );
 
