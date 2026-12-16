@@ -26,6 +26,15 @@ const STORAGE_CHECKOUT_ADDR_KEY = "jh_selected_checkout_address_id";
 
 const PRESET_LABELS = ["Home", "Business", "Other"];
 
+const CANCEL_PRESET_REASONS = [
+    "Ordered by mistake",
+    "Changed my mind",
+    "Delivery time is too long",
+    "Found a better price elsewhere",
+    "Need to change delivery address or size",
+    "Other"
+];
+
 const VIEW_HASH_MAP = {
     "": "overview",
     "#overview": "overview",
@@ -45,7 +54,8 @@ const state = {
     orders: [],
     activeOrderId: null,
     selectedLabelType: "Home",
-    pendingDeleteId: null
+    pendingDeleteId: null,
+    pendingCancelOrder: null
 };
 
 const productDocCache = new Map();
@@ -456,6 +466,420 @@ function closeDeleteModal() {
 }
 
 /* =========================================================
+   CUSTOM CANCEL ORDER POPUP MODAL
+========================================================= */
+
+function ensureCancelModalInjected() {
+    if (document.getElementById("jhCancelOrderModal")) return;
+
+    const style = document.createElement("style");
+    style.id = "jhCancelOrderModalStyles";
+    style.textContent = `
+        .jh-cancel-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(5, 9, 8, 0.78);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .jh-cancel-backdrop[hidden] {
+            display: none !important;
+        }
+        .jh-cancel-dialog {
+            width: 100%;
+            max-width: 460px;
+            background: #101715;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 18px;
+            padding: 22px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+            color: #f3f7f5;
+            animation: jhCancelPopIn 0.18s ease-out;
+        }
+        @keyframes jhCancelPopIn {
+            from { opacity: 0; transform: translateY(10px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .jh-cancel-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+        .jh-cancel-title-wrap {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .jh-cancel-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: rgba(255, 92, 92, 0.14);
+            border: 1px solid rgba(255, 92, 92, 0.35);
+            color: #ff6b6b;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 19px;
+            flex-shrink: 0;
+        }
+        .jh-cancel-title {
+            margin: 0;
+            font-size: 17px;
+            font-weight: 700;
+            color: #ffffff;
+        }
+        .jh-cancel-sub {
+            margin: 2px 0 0;
+            font-size: 12.5px;
+            color: #9fb0aa;
+        }
+        .jh-cancel-close {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #cbd5d1;
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }
+        .jh-cancel-close:hover {
+            background: rgba(255, 255, 255, 0.12);
+            color: #fff;
+        }
+        .jh-cancel-refund-note {
+            margin: 10px 0 14px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(8, 251, 143, 0.08);
+            border: 1px solid rgba(8, 251, 143, 0.25);
+            color: #9ff7ce;
+            font-size: 12.5px;
+            line-height: 1.45;
+        }
+        .jh-cancel-reasons {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin: 14px 0;
+        }
+        .jh-cancel-option {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 11px 13px;
+            border-radius: 11px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            cursor: pointer;
+            transition: all 0.15s ease;
+            font-size: 13.5px;
+            color: #e4ece9;
+        }
+        .jh-cancel-option:hover {
+            background: rgba(255, 255, 255, 0.06);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+        .jh-cancel-option.is-selected {
+            background: rgba(8, 251, 143, 0.08);
+            border-color: #08fb8f;
+            color: #ffffff;
+        }
+        .jh-cancel-option input[type="radio"] {
+            accent-color: #08fb8f;
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            cursor: pointer;
+        }
+        .jh-cancel-other-wrap {
+            margin-top: 4px;
+            margin-bottom: 14px;
+        }
+        .jh-cancel-other-input {
+            width: 100%;
+            box-sizing: border-box;
+            background: #0a0f0e;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: 10px;
+            padding: 11px 12px;
+            color: #ffffff;
+            font-size: 13.5px;
+            font-family: inherit;
+            resize: vertical;
+            min-height: 76px;
+            outline: none;
+        }
+        .jh-cancel-other-input:focus {
+            border-color: #08fb8f;
+            box-shadow: 0 0 0 3px rgba(8, 251, 143, 0.14);
+        }
+        .jh-cancel-other-input::placeholder {
+            color: #6d7f79;
+        }
+        .jh-cancel-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+            margin-top: 16px;
+        }
+        .jh-btn-keep {
+            padding: 10px 16px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: #e4ece9;
+            font-size: 13.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .jh-btn-keep:hover {
+            background: rgba(255, 255, 255, 0.12);
+        }
+        .jh-btn-confirm-cancel {
+            padding: 10px 18px;
+            border-radius: 10px;
+            background: #ff4d4f;
+            border: 1px solid #ff6b6b;
+            color: #ffffff;
+            font-size: 13.5px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .jh-btn-confirm-cancel:hover:not(:disabled) {
+            background: #ff3336;
+        }
+        .jh-btn-confirm-cancel:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+    `;
+    document.head.appendChild(style);
+
+    const modal = document.createElement("div");
+    modal.id = "jhCancelOrderModal";
+    modal.className = "jh-cancel-backdrop";
+    modal.hidden = true;
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "jhCancelModalHeading");
+
+    modal.innerHTML = `
+        <div class="jh-cancel-dialog">
+            <div class="jh-cancel-head">
+                <div class="jh-cancel-title-wrap">
+                    <span class="jh-cancel-icon"><i class="ri-error-warning-line"></i></span>
+                    <div>
+                        <h3 class="jh-cancel-title" id="jhCancelModalHeading">Cancel Order</h3>
+                        <p class="jh-cancel-sub" id="jhCancelModalOrderRef">Select a reason for cancellation</p>
+                    </div>
+                </div>
+                <button type="button" class="jh-cancel-close" id="jhCancelCloseBtn" aria-label="Close">
+                    <i class="ri-close-line"></i>
+                </button>
+            </div>
+
+            <div class="jh-cancel-refund-note" id="jhCancelRefundNote" hidden>
+                <i class="ri-refund-2-line"></i> This is a prepaid UPI order. Once cancelled, your refund will be marked for processing automatically.
+            </div>
+
+            <form id="jhCancelOrderForm">
+                <div class="jh-cancel-reasons" id="jhCancelReasonList">
+                    ${CANCEL_PRESET_REASONS.map((reason, idx) => `
+                        <label class="jh-cancel-option ${idx === 0 ? "is-selected" : ""}">
+                            <input
+                                type="radio"
+                                name="jhCancelReason"
+                                value="${esc(reason)}"
+                                ${idx === 0 ? "checked" : ""}
+                            >
+                            <span>${esc(reason)}</span>
+                        </label>
+                    `).join("")}
+                </div>
+
+                <div class="jh-cancel-other-wrap" id="jhCancelOtherWrap" hidden>
+                    <textarea
+                        id="jhCancelOtherInput"
+                        class="jh-cancel-other-input"
+                        maxlength="280"
+                        placeholder="Please type your reason for cancelling this order..."
+                    ></textarea>
+                </div>
+
+                <div class="jh-cancel-actions">
+                    <button type="button" class="jh-btn-keep" id="jhCancelKeepBtn">Keep Order</button>
+                    <button type="submit" class="jh-btn-confirm-cancel" id="jhConfirmCancelBtn">
+                        <i class="ri-close-circle-line"></i> Confirm Cancellation
+                    </button>
+                </div>
+            </form>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    const reasonList = document.getElementById("jhCancelReasonList");
+    const otherWrap = document.getElementById("jhCancelOtherWrap");
+    const otherInput = document.getElementById("jhCancelOtherInput");
+
+    reasonList?.addEventListener("change", () => {
+        const checked = reasonList.querySelector('input[name="jhCancelReason"]:checked');
+        reasonList.querySelectorAll(".jh-cancel-option").forEach((lbl) => {
+            lbl.classList.toggle("is-selected", lbl.contains(checked));
+        });
+
+        const isOther = checked?.value === "Other";
+        if (otherWrap) otherWrap.hidden = !isOther;
+        if (otherInput) {
+            otherInput.required = isOther;
+            if (isOther) {
+                setTimeout(() => otherInput.focus(), 30);
+            } else {
+                otherInput.value = "";
+            }
+        }
+    });
+
+    document.getElementById("jhCancelCloseBtn")?.addEventListener("click", closeCancelOrderModal);
+    document.getElementById("jhCancelKeepBtn")?.addEventListener("click", closeCancelOrderModal);
+    modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeCancelOrderModal();
+    });
+
+    document.getElementById("jhCancelOrderForm")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const targetOrder = state.pendingCancelOrder;
+        if (!targetOrder) return;
+
+        const checked = reasonList?.querySelector('input[name="jhCancelReason"]:checked');
+        const selectedVal = checked?.value || "Changed my mind";
+        let finalReason = selectedVal;
+
+        if (selectedVal === "Other") {
+            const customText = otherInput?.value.trim() || "";
+            if (!customText) {
+                showToast("Please enter your cancellation reason.", true);
+                otherInput?.focus();
+                return;
+            }
+            finalReason = customText;
+        }
+
+        await executeCustomerCancelOrder(targetOrder.id, finalReason);
+    });
+}
+
+function openCancelOrderModal(order) {
+    ensureCancelModalInjected();
+    state.pendingCancelOrder = order;
+
+    const modal = document.getElementById("jhCancelOrderModal");
+    const refEl = document.getElementById("jhCancelModalOrderRef");
+    const refundNote = document.getElementById("jhCancelRefundNote");
+    const form = document.getElementById("jhCancelOrderForm");
+    const otherWrap = document.getElementById("jhCancelOtherWrap");
+    const otherInput = document.getElementById("jhCancelOtherInput");
+    const confirmBtn = document.getElementById("jhConfirmCancelBtn");
+
+    form?.reset();
+    if (otherWrap) otherWrap.hidden = true;
+    if (otherInput) {
+        otherInput.required = false;
+        otherInput.value = "";
+    }
+
+    const reasonList = document.getElementById("jhCancelReasonList");
+    reasonList?.querySelectorAll(".jh-cancel-option").forEach((lbl, idx) => {
+        const radio = lbl.querySelector('input[type="radio"]');
+        if (radio) radio.checked = idx === 0;
+        lbl.classList.toggle("is-selected", idx === 0);
+    });
+
+    if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = '<i class="ri-close-circle-line"></i> Confirm Cancellation';
+    }
+
+    const displayId = order.orderNumber || order.id.slice(0, 8).toUpperCase();
+    if (refEl) {
+        refEl.textContent = `Order #${displayId} — Tell us why you want to cancel`;
+    }
+
+    if (refundNote) {
+        refundNote.hidden = order.payment_status !== "paid";
+    }
+
+    if (modal) {
+        modal.hidden = false;
+        document.body.style.overflow = "hidden";
+    }
+}
+
+function closeCancelOrderModal() {
+    state.pendingCancelOrder = null;
+    const modal = document.getElementById("jhCancelOrderModal");
+    if (modal) modal.hidden = true;
+    document.body.style.overflow = "";
+}
+
+async function executeCustomerCancelOrder(orderId, reason) {
+    if (!state.user) return;
+
+    const confirmBtn = document.getElementById("jhConfirmCancelBtn");
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = '<i class="ri-loader-4-line ri-spin"></i> Cancelling...';
+    }
+
+    try {
+        const token = await state.user.getIdToken();
+        const res = await fetch(
+            `${ORDER_API_URL}/api/orders/${encodeURIComponent(orderId)}/cancel`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({ reason })
+            }
+        );
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+            throw new Error(data.message || "Could not cancel order.");
+        }
+
+        closeCancelOrderModal();
+        showToast("Order cancelled successfully!");
+        await renderUserOrders(state.user.uid);
+        await renderOrderDetailView(orderId);
+    } catch (error) {
+        console.error("Order cancel error:", error);
+        showToast(error.message || "Could not cancel order.", true);
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = '<i class="ri-close-circle-line"></i> Confirm Cancellation';
+        }
+    }
+}
+
+/* =========================================================
    PROFILE PHOTO UPLOAD (REUSES EXISTING R2 WORKER FLOW)
 ========================================================= */
 
@@ -603,7 +1027,11 @@ function normalizeD1Order(raw, detailPayload = null) {
 
     const eventsList = Array.isArray(detailPayload?.events)
         ? detailPayload.events
-              .filter((ev) => !String(ev.event_type || "").startsWith("email_") && !String(ev.event_type || "").startsWith("admin_email_"))
+              .filter(
+                  (ev) =>
+                      !String(ev.event_type || "").startsWith("email_") &&
+                      !String(ev.event_type || "").startsWith("admin_email_")
+              )
               .map((ev) => ({
                   status: ev.new_status || ev.event_type || "",
                   title: ev.new_status || "",
@@ -1123,53 +1551,8 @@ async function renderUserOrders(uid) {
 }
 
 /* =========================================================
-   ORDER DETAIL, TRACKING & CUSTOMER CANCELLATION
+   ORDER DETAIL & TRACKING VIEW
 ========================================================= */
-
-async function cancelCustomerOrder(orderId) {
-    if (!state.user) return;
-    const reasonInput = prompt("Reason for cancelling this order (optional):", "Changed my mind");
-    if (reasonInput === null) return;
-
-    const btn = document.getElementById("cancelOrderBtn");
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<i class="ri-loader-4-line ri-spin"></i> Cancelling...';
-    }
-
-    try {
-        const token = await state.user.getIdToken();
-        const res = await fetch(
-            `${ORDER_API_URL}/api/orders/${encodeURIComponent(orderId)}/cancel`,
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    reason: reasonInput.trim() || "Cancelled by customer"
-                })
-            }
-        );
-
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.success) {
-            throw new Error(data.message || "Could not cancel order.");
-        }
-
-        showToast("Order cancelled successfully!");
-        await renderUserOrders(state.user.uid);
-        await renderOrderDetailView(orderId);
-    } catch (error) {
-        console.error("Order cancel error:", error);
-        showToast(error.message || "Could not cancel order.", true);
-        if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = '<i class="ri-close-circle-line"></i> Cancel Order';
-        }
-    }
-}
 
 async function renderOrderDetailView(orderId) {
     const container = document.getElementById("orderDetailContainer");
@@ -1179,7 +1562,6 @@ async function renderOrderDetailView(orderId) {
 
     let order = state.orders.find((o) => o.id === orderId || o.orderNumber === orderId);
 
-    // Fetch full D1 details (address + events + items) if this is a D1 order or not yet cached
     if (state.user && (!order || (order._source === "d1" && !order._detailLoaded))) {
         container.innerHTML = `
             <div class="empty-state glass-panel">
@@ -1407,7 +1789,7 @@ async function renderOrderDetailView(orderId) {
     `;
 
     document.getElementById("cancelOrderBtn")?.addEventListener("click", () => {
-        cancelCustomerOrder(order.id);
+        openCancelOrderModal(order);
     });
 
     document.getElementById("copyOrderIdBtn")?.addEventListener("click", async () => {
@@ -1775,6 +2157,7 @@ function bindStaticListeners() {
 
     document.addEventListener("keydown", (e) => {
         if (e.key !== "Escape") return;
+        if (!document.getElementById("jhCancelOrderModal")?.hidden) closeCancelOrderModal();
         if (!document.getElementById("addressModal")?.hidden) closeAddressModal();
         if (!document.getElementById("deleteConfirmModal")?.hidden) closeDeleteModal();
     });
