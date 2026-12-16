@@ -940,11 +940,13 @@ function deriveD1DisplayStatus(raw) {
     const shippingStatus = String(raw.shipping_status || "not_created").toLowerCase();
     const refundStatus = String(raw.refund_status || "not_applicable").toLowerCase();
 
-    if (refundStatus === "completed") return "REFUND COMPLETED";
-    if (refundStatus === "initiated") return "REFUND INITIATED";
-    if (orderStatus === "cancelled") return "CANCELLED";
+    if (refundStatus === "completed" || refundStatus === "processed") return "REFUND COMPLETED";
+    if (refundStatus === "initiated" || refundStatus === "processing") return "REFUND INITIATED";
+    if (refundStatus === "failed") return "REFUND FAILED";
+
+    if (orderStatus === "cancelled" || orderStatus === "canceled") return "CANCELLED";
     if (shippingStatus === "returned" || orderStatus === "returned") return "RETURNED";
-    if (shippingStatus === "delivery_failed") return "DELIVERY FAILED";
+    if (shippingStatus === "delivery_failed" || shippingStatus === "failed") return "DELIVERY FAILED";
     if (shippingStatus === "delayed") return "DELAYED";
     if (shippingStatus === "delivered" || orderStatus === "delivered") return "DELIVERED";
     if (shippingStatus === "out_for_delivery") return "OUT FOR DELIVERY";
@@ -952,6 +954,7 @@ function deriveD1DisplayStatus(raw) {
     if (shippingStatus === "shipped" || orderStatus === "shipped") return "SHIPPED";
     if (orderStatus === "packed") return "PACKED";
     if (orderStatus === "confirmed") return "CONFIRMED";
+
     return "PLACED";
 }
 
@@ -1075,42 +1078,58 @@ function normalizeD1Order(raw, detailPayload = null) {
     };
 }
 
-function getStatusMeta(rawStatus = "PROCESSING") {
-    const s = String(rawStatus || "PROCESSING").trim().toUpperCase();
+function getStatusMeta(rawStatus = "PLACED") {
+    const s = String(rawStatus || "PLACED").trim().toUpperCase().replace(/_/g, " ");
+
     if (s.includes("CANCEL")) {
-        return { label: "CANCELLED", pillClass: "status-cancelled", stepIndex: -1 };
+        return { label: "CANCELLED", pillClass: "status-cancelled", stepIndex: -1, special: "cancelled", warning: false };
     }
-    if (s.includes("RETURN")) {
-        return { label: "RETURNED", pillClass: "status-cancelled", stepIndex: -1 };
-    }
+
     if (s.includes("REFUND COMPLETED")) {
-        return { label: "REFUND COMPLETED", pillClass: "status-delivered", stepIndex: -1 };
+        return { label: "REFUND COMPLETED", pillClass: "status-delivered", stepIndex: -1, special: "refund_completed", warning: true };
     }
+
     if (s.includes("REFUND")) {
-        return { label: s, pillClass: "status-processing", stepIndex: -1 };
+        return { label: s, pillClass: "status-processing", stepIndex: -1, special: "refund", warning: true };
     }
+
+    if (s.includes("RETURN")) {
+        return { label: "RETURNED", pillClass: "status-cancelled", stepIndex: 6, special: "returned", warning: true };
+    }
+
     if (s.includes("DELIVERY FAILED") || s.includes("FAILED")) {
-        return { label: "DELIVERY FAILED", pillClass: "status-cancelled", stepIndex: 3 };
+        return { label: "DELIVERY FAILED", pillClass: "status-cancelled", stepIndex: 5, special: "delivery_failed", warning: true };
     }
+
     if (s.includes("DELAY")) {
-        return { label: "DELAYED", pillClass: "status-processing", stepIndex: 2 };
+        return { label: "DELIVERY DELAYED", pillClass: "status-processing", stepIndex: 4, special: "delayed", warning: true };
     }
+
     if (s.includes("DELIVERED")) {
-        return { label: "DELIVERED", pillClass: "status-delivered", stepIndex: 4 };
+        return { label: "DELIVERED", pillClass: "status-delivered", stepIndex: 6, special: "", warning: false };
     }
-    if (s.includes("OUT FOR DELIVERY") || s.includes("OUT_FOR_DELIVERY")) {
-        return { label: "OUT FOR DELIVERY", pillClass: "status-shipped", stepIndex: 3 };
+
+    if (s.includes("OUT FOR DELIVERY")) {
+        return { label: "OUT FOR DELIVERY", pillClass: "status-shipped", stepIndex: 5, special: "", warning: false };
     }
-    if (s.includes("IN TRANSIT") || s.includes("IN_TRANSIT")) {
-        return { label: "IN TRANSIT", pillClass: "status-shipped", stepIndex: 2 };
+
+    if (s.includes("IN TRANSIT")) {
+        return { label: "IN TRANSIT", pillClass: "status-shipped", stepIndex: 4, special: "", warning: false };
     }
+
     if (s.includes("SHIP") || s.includes("DISPATCH")) {
-        return { label: "SHIPPED", pillClass: "status-shipped", stepIndex: 2 };
+        return { label: "SHIPPED", pillClass: "status-shipped", stepIndex: 3, special: "", warning: false };
     }
-    if (s.includes("PACK") || s.includes("CONFIRM") || s.includes("READY")) {
-        return { label: s, pillClass: "status-processing", stepIndex: 1 };
+
+    if (s.includes("PACK")) {
+        return { label: "PACKED", pillClass: "status-processing", stepIndex: 2, special: "", warning: false };
     }
-    return { label: s || "PLACED", pillClass: "status-processing", stepIndex: 0 };
+
+    if (s.includes("CONFIRM")) {
+        return { label: "CONFIRMED", pillClass: "status-processing", stepIndex: 1, special: "", warning: false };
+    }
+
+    return { label: "PLACED", pillClass: "status-processing", stepIndex: 0, special: "", warning: false };
 }
 
 function extractImageField(obj) {
@@ -1289,115 +1308,216 @@ async function hydrateOrderItems(order) {
 function buildTrackingSteps(order, statusMeta) {
     const createdDate = parseDateSafe(order.createdAt) || new Date();
     const updatedDate = parseDateSafe(order.updatedAt);
-    const deliveredDate =
-        parseDateSafe(order.deliveredAt) || (statusMeta.stepIndex === 4 ? updatedDate : null);
 
     const customEvents = Array.isArray(order.trackingHistory || order.timeline)
-        ? order.trackingHistory || order.timeline
+        ? (order.trackingHistory || order.timeline)
         : [];
+
     const findEvent = (keywords) =>
         customEvents.find((ev) => {
-            const text = `${ev.status || ""} ${ev.title || ""} ${ev.description || ""}`.toLowerCase();
-            return keywords.some((kw) => text.includes(kw));
+            const value = `${ev.status || ""} ${ev.title || ""} ${ev.description || ""} ${ev.event_type || ""}`.toLowerCase();
+            return keywords.some((kw) => value.includes(kw));
         });
 
-    if (statusMeta.stepIndex === -1) {
-        const cancelEv = findEvent(["cancel", "return", "refund"]);
-        const isReturn = String(order.status || "").includes("RETURN");
-        const isRefund = String(order.status || "").includes("REFUND");
-
-        return [
-            {
-                title: "Order Placed",
-                desc: "We received your order.",
-                date: formatDateTime(createdDate),
-                state: "is-completed",
-                icon: "ri-check-line"
-            },
-            {
-                title: isRefund
-                    ? statusMeta.label
-                    : isReturn
-                    ? "Order Returned (RTO)"
-                    : "Order Cancelled",
-                desc:
-                    cancelEv?.description ||
-                    cancelEv?.message ||
-                    order.cancelReason ||
-                    (isReturn ? "Parcel was returned to Johar Horizons." : "This order was cancelled."),
-                date: formatDateTime(parseDateSafe(cancelEv?.timestamp || order.cancelledAt || updatedDate)),
-                state: isRefund && statusMeta.label === "REFUND COMPLETED" ? "is-completed" : "is-cancelled",
-                icon: isRefund && statusMeta.label === "REFUND COMPLETED" ? "ri-check-line" : "ri-close-line"
-            }
-        ];
-    }
-
-    const baseSteps = [
+    const standardSteps = [
         {
             title: "Order Placed",
-            defaultDesc: "Your order has been received by Johar Horizons.",
+            desc: "Your order has been received by Johar Horizons.",
             keywords: ["placed", "pending", "processing", "order_created"],
-            fallbackDate: formatDateTime(createdDate)
+            date: formatDateTime(createdDate)
         },
         {
-            title: "Confirmed & Packed",
-            defaultDesc: "Seller has confirmed and packed your item(s).",
-            keywords: ["confirm", "pack", "ready"],
-            fallbackDate: statusMeta.stepIndex >= 1 ? formatDateTime(parseDateSafe(order.packedAt || updatedDate)) : ""
+            title: "Order Confirmed",
+            desc: "Your order has been confirmed.",
+            keywords: ["confirm"],
+            date: statusMeta.stepIndex >= 1
+                ? formatDateTime(parseDateSafe(order.confirmedAt || updatedDate))
+                : ""
+        },
+        {
+            title: "Packed",
+            desc: "Your item(s) have been packed and are ready for dispatch.",
+            keywords: ["pack", "ready_to_ship"],
+            date: statusMeta.stepIndex >= 2
+                ? formatDateTime(parseDateSafe(order.packedAt || updatedDate))
+                : ""
         },
         {
             title: "Shipped",
-            defaultDesc: order.courier
+            desc: order.courier
                 ? `Handed over to ${order.courier}.`
-                : "Package has left our fulfillment hub.",
-            keywords: ["ship", "dispatch", "transit"],
-            fallbackDate: statusMeta.stepIndex >= 2 ? formatDateTime(parseDateSafe(order.shippedAt || updatedDate)) : ""
+                : "Your package has left our fulfillment hub.",
+            keywords: ["ship", "dispatch"],
+            date: statusMeta.stepIndex >= 3
+                ? formatDateTime(parseDateSafe(order.shippedAt || updatedDate))
+                : ""
+        },
+        {
+            title: "In Transit",
+            desc: "Your package is moving through the delivery network.",
+            keywords: ["in_transit", "in transit"],
+            date: statusMeta.stepIndex >= 4
+                ? formatDateTime(parseDateSafe(order.inTransitAt || updatedDate))
+                : ""
         },
         {
             title: "Out for Delivery",
-            defaultDesc: "Delivery partner is on the way to your address.",
-            keywords: ["out for delivery", "out_for_delivery"],
-            fallbackDate: statusMeta.stepIndex >= 3 ? formatDateTime(parseDateSafe(order.outForDeliveryAt || updatedDate)) : ""
+            desc: "Your delivery partner is on the way to your address.",
+            keywords: ["out_for_delivery", "out for delivery"],
+            date: statusMeta.stepIndex >= 5
+                ? formatDateTime(parseDateSafe(order.outForDeliveryAt || updatedDate))
+                : ""
         },
         {
             title: "Delivered",
-            defaultDesc: "Package was successfully delivered.",
+            desc: "Your package was successfully delivered.",
             keywords: ["deliver"],
-            fallbackDate: statusMeta.stepIndex === 4 ? formatDateTime(deliveredDate) : ""
+            date: statusMeta.stepIndex === 6
+                ? formatDateTime(parseDateSafe(order.deliveredAt || updatedDate))
+                : ""
         }
     ];
 
-    return baseSteps.map((step, idx) => {
+    const steps = standardSteps.map((step, index) => {
         const matched = findEvent(step.keywords);
-        const isDone = idx < statusMeta.stepIndex || (idx === 4 && statusMeta.stepIndex === 4);
-        const isCurrent = idx === statusMeta.stepIndex && statusMeta.stepIndex < 4;
 
-        let stepState = "";
-        let icon = "ri-time-line";
-        if (isDone) {
-            stepState = "is-completed";
-            icon = "ri-check-line";
-        } else if (isCurrent) {
-            stepState = "is-active";
-            icon = "ri-truck-line";
-        }
+        const isDone =
+            statusMeta.stepIndex >= 0 &&
+            index < statusMeta.stepIndex;
+
+        const isCurrent =
+            statusMeta.stepIndex === index &&
+            !statusMeta.special;
+
+        const stateClass = isDone
+            ? "is-completed"
+            : isCurrent
+            ? "is-active"
+            : "is-pending";
 
         const eventDate = matched?.timestamp
             ? formatDateTime(parseDateSafe(matched.timestamp))
-            : step.fallbackDate;
-        const desc =
-            matched?.description ||
-            matched?.message ||
-            (isDone || isCurrent ? step.defaultDesc : "Pending update");
+            : step.date;
 
         return {
             title: step.title,
-            desc,
+            desc: matched?.description ||
+                matched?.message ||
+                (isDone || isCurrent ? step.desc : "Pending update"),
             date: eventDate,
-            state: stepState,
-            icon
+            state: stateClass,
+            icon: isDone
+                ? "ri-check-line"
+                : isCurrent
+                ? "ri-truck-line"
+                : "ri-time-line"
         };
     });
+
+    // Cancellation: separate red point, normal delivery timeline remains unchanged.
+    if (statusMeta.special === "cancelled") {
+        const event = findEvent(["cancel"]);
+
+        steps.push({
+            title: "Order Cancelled",
+            desc: event?.description ||
+                event?.message ||
+                order.cancelReason ||
+                "This order was cancelled.",
+            date: formatDateTime(
+                parseDateSafe(event?.timestamp || order.cancelledAt || updatedDate)
+            ),
+            state: "is-cancelled",
+            icon: "ri-close-line"
+        });
+
+        return steps;
+    }
+
+    // Exceptional statuses appear only when they occur.
+    const specialConfig = {
+        delayed: {
+            title: "Delivery Delayed",
+            desc: "Your delivery is taking longer than expected.",
+            keywords: ["delay", "delayed"],
+            insertAfter: 5
+        },
+        delivery_failed: {
+            title: "Delivery Attempt Failed",
+            desc: "The delivery partner could not complete the delivery attempt.",
+            keywords: ["delivery_failed", "delivery failed", "attempt failed"],
+            insertAfter: 6
+        },
+        returned: {
+            title: "Returned to Seller",
+            desc: "The parcel is being returned to Johar Horizons.",
+            keywords: ["return", "rto"],
+            insertAfter: 7
+        },
+        refund: {
+            title: "Refund Initiated",
+            desc: "Your refund request is being processed.",
+            keywords: ["refund", "initiated"],
+            insertAfter: 0
+        },
+        refund_completed: {
+            title: "Refund Completed",
+            desc: "Your refund has been completed.",
+            keywords: ["refund", "completed", "processed"],
+            insertAfter: 0
+        }
+    };
+
+    if (statusMeta.special && specialConfig[statusMeta.special]) {
+        const config = specialConfig[statusMeta.special];
+        const event = findEvent(config.keywords);
+
+        steps.splice(config.insertAfter, 0, {
+            title: event?.new_status || event?.title || config.title,
+            desc: event?.description || event?.message || config.desc,
+            date: formatDateTime(parseDateSafe(event?.timestamp || updatedDate)),
+            state: "is-warning",
+            icon: statusMeta.special === "refund_completed"
+                ? "ri-check-double-line"
+                : "ri-alert-line"
+        });
+    }
+
+    return steps;
+}
+
+function ensureTrackingTimelineStyles() {
+    if (document.getElementById("jhTrackingTimelineStateStyles")) return;
+
+    const style = document.createElement("style");
+    style.id = "jhTrackingTimelineStateStyles";
+
+    style.textContent = `
+        .track-timeline.has-warning .track-step:nth-child(n+5)::before,
+        .track-timeline.has-warning .track-step:nth-child(n+5)::after {
+            background-color: #f59e0b !important;
+            border-color: #f59e0b !important;
+        }
+
+        .track-timeline .track-step.is-warning .track-node {
+            color: #fff !important;
+            background: #f59e0b !important;
+            border-color: #f59e0b !important;
+            box-shadow: 0 0 0 4px rgba(245,158,11,.14);
+        }
+
+        .track-timeline .track-step.is-warning .track-step-title {
+            color: #fbbf24 !important;
+        }
+
+        .track-timeline .track-step.is-cancelled .track-node {
+            color: #fff !important;
+            background: #ef4444 !important;
+            border-color: #ef4444 !important;
+        }
+    `;
+
+    document.head.appendChild(style);
 }
 
 /* =========================================================
@@ -1555,6 +1675,7 @@ async function renderUserOrders(uid) {
 ========================================================= */
 
 async function renderOrderDetailView(orderId) {
+    ensureTrackingTimelineStyles();
     const container = document.getElementById("orderDetailContainer");
     const heading = document.getElementById("trackOrderHeading");
     const statusPill = document.getElementById("trackOrderStatusPill");
@@ -1722,7 +1843,7 @@ async function renderOrderDetailView(orderId) {
                     : ""
             }
 
-            <ol class="track-timeline">
+            <ol class="track-timeline${statusMeta.warning ? " has-warning" : ""}">
                 ${steps
                     .map(
                         (step) => `
