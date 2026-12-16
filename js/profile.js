@@ -16,9 +16,11 @@ import {
     deleteDoc
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
+const ORDER_API_URL = "https://jh-order-api.dev-kumrekrishna.workers.dev";
+
 const FALLBACK_PFP = (email) =>
     `https://ui-avatars.com/api/?name=${encodeURIComponent(email || "Johar User")}&background=08fb8f&color=000`;
-const FALLBACK_PRODUCT = "assets/logos/JH-Logo-V2-White.png";
+const FALLBACK_PRODUCT = "assets/logos/JH-Logo-White.png";
 const STORAGE_ADDR_KEY = "jh_saved_addresses";
 const STORAGE_CHECKOUT_ADDR_KEY = "jh_selected_checkout_address_id";
 
@@ -489,7 +491,7 @@ async function handlePfpUpload(event) {
 }
 
 /* =========================================================
-   PRODUCT IMAGE EXTRACTION & FIRESTORE HYDRATION
+   D1 ORDER NORMALIZATION & FIRESTORE PRODUCT HYDRATION
 ========================================================= */
 
 function parseDateSafe(value) {
@@ -509,10 +511,161 @@ function formatDateTime(dateObj) {
     });
 }
 
+function deriveD1DisplayStatus(raw) {
+    const orderStatus = String(raw.order_status || "placed").toLowerCase();
+    const shippingStatus = String(raw.shipping_status || "not_created").toLowerCase();
+    const refundStatus = String(raw.refund_status || "not_applicable").toLowerCase();
+
+    if (refundStatus === "completed") return "REFUND COMPLETED";
+    if (refundStatus === "initiated") return "REFUND INITIATED";
+    if (orderStatus === "cancelled") return "CANCELLED";
+    if (shippingStatus === "returned" || orderStatus === "returned") return "RETURNED";
+    if (shippingStatus === "delivery_failed") return "DELIVERY FAILED";
+    if (shippingStatus === "delayed") return "DELAYED";
+    if (shippingStatus === "delivered" || orderStatus === "delivered") return "DELIVERED";
+    if (shippingStatus === "out_for_delivery") return "OUT FOR DELIVERY";
+    if (shippingStatus === "in_transit") return "IN TRANSIT";
+    if (shippingStatus === "shipped" || orderStatus === "shipped") return "SHIPPED";
+    if (orderStatus === "packed") return "PACKED";
+    if (orderStatus === "confirmed") return "CONFIRMED";
+    return "PLACED";
+}
+
+function parseVariantString(variantStr) {
+    if (!variantStr) return { color: "", size: "" };
+    let color = "";
+    let size = "";
+    String(variantStr)
+        .split("/")
+        .map((part) => part.trim())
+        .forEach((part) => {
+            if (/^colou?r:/i.test(part)) {
+                color = part.replace(/^colou?r:\s*/i, "").trim();
+            } else if (/^size:/i.test(part)) {
+                size = part.replace(/^size:\s*/i, "").trim();
+            } else if (!color) {
+                color = part;
+            }
+        });
+    return { color, size };
+}
+
+function normalizeD1Order(raw, detailPayload = null) {
+    const created = parseDateSafe(raw.created_at) || new Date();
+    const rawItems = Array.isArray(detailPayload?.items)
+        ? detailPayload.items
+        : Array.isArray(raw.items)
+        ? raw.items
+        : [];
+
+    const normalizedItems = rawItems.map((it) => {
+        const parsedVar = parseVariantString(it.selected_variant || it.selectedVariant);
+        return {
+            productId: it.product_id || it.productId || "",
+            name: it.product_name || it.name || "Johar Horizons Item",
+            price: Number(it.unit_price ?? it.price ?? 0),
+            qty: Number(it.quantity ?? it.qty ?? 1),
+            size: it.size || parsedVar.size || "",
+            color: it.color || parsedVar.color || ""
+        };
+    });
+
+    const totalCount = normalizedItems.reduce((sum, it) => sum + (it.qty || 1), 0) || 1;
+    const payMethodRaw = String(raw.payment_method || "").toLowerCase();
+    const payStatusRaw = String(raw.payment_status || "").toLowerCase();
+
+    const paymentLabel =
+        payMethodRaw === "razorpay"
+            ? payStatusRaw === "paid"
+                ? "UPI / Online (Paid)"
+                : payStatusRaw === "refunded"
+                ? "UPI / Online (Refunded)"
+                : payStatusRaw === "failed"
+                ? "UPI / Online (Failed)"
+                : "UPI / Online (Pending)"
+            : payStatusRaw === "paid"
+            ? "Cash on Delivery (Paid)"
+            : "Cash on Delivery";
+
+    const addrObj = detailPayload?.address || raw.address || null;
+    const formattedAddress = addrObj
+        ? {
+              fullName: addrObj.recipient_name || raw.customer_name || "",
+              phone: addrObj.phone || "",
+              street: addrObj.address_line1 || "",
+              locality: addrObj.address_line2 || "",
+              city: addrObj.city || "",
+              state: addrObj.state || "",
+              pincode: addrObj.postal_code || "",
+              country: addrObj.country || "India"
+          }
+        : null;
+
+    const eventsList = Array.isArray(detailPayload?.events)
+        ? detailPayload.events
+              .filter((ev) => !String(ev.event_type || "").startsWith("email_") && !String(ev.event_type || "").startsWith("admin_email_"))
+              .map((ev) => ({
+                  status: ev.new_status || ev.event_type || "",
+                  title: ev.new_status || "",
+                  description: ev.description || "",
+                  timestamp: ev.created_at
+              }))
+        : [];
+
+    const orderStatus = String(raw.order_status || "placed").toLowerCase();
+    const shippingStatus = String(raw.shipping_status || "not_created").toLowerCase();
+    const canCancel =
+        ["placed", "confirmed", "packed"].includes(orderStatus) &&
+        ["not_created", "ready_to_ship"].includes(shippingStatus);
+
+    return {
+        id: raw.id,
+        orderNumber: raw.order_number || raw.id.slice(0, 8).toUpperCase(),
+        _source: "d1",
+        _raw: raw,
+        _detailLoaded: Boolean(detailPayload),
+        canCancel,
+        created,
+        createdAt: raw.created_at,
+        updatedAt: raw.updated_at,
+        status: deriveD1DisplayStatus(raw),
+        order_status: orderStatus,
+        shipping_status: shippingStatus,
+        refund_status: String(raw.refund_status || "not_applicable").toLowerCase(),
+        payment_status: payStatusRaw,
+        customerName: raw.customer_name || "",
+        customerEmail: raw.customer_email || "",
+        items: normalizedItems,
+        itemsCount: totalCount,
+        subtotal: Number(raw.subtotal ?? raw.total_amount ?? 0),
+        shippingFee: Number(raw.shipping_charge ?? 0),
+        discount: Number(raw.discount ?? 0),
+        totalPrice: Number(raw.total_amount ?? 0),
+        paymentMethod: paymentLabel,
+        shippingAddress: formattedAddress,
+        trackingHistory: eventsList
+    };
+}
+
 function getStatusMeta(rawStatus = "PROCESSING") {
     const s = String(rawStatus || "PROCESSING").trim().toUpperCase();
     if (s.includes("CANCEL")) {
         return { label: "CANCELLED", pillClass: "status-cancelled", stepIndex: -1 };
+    }
+    if (s.includes("RETURN")) {
+        return { label: "RETURNED", pillClass: "status-cancelled", stepIndex: -1 };
+    }
+    if (s.includes("REFUND COMPLETED")) {
+        return { label: "REFUND COMPLETED", pillClass: "status-delivered", stepIndex: -1 };
+    }
+    if (s.includes("REFUND")) {
+        return { label: s, pillClass: "status-processing", stepIndex: -1 };
+    }
+    if (s.includes("DELIVERY FAILED") || s.includes("FAILED")) {
+        return { label: "DELIVERY FAILED", pillClass: "status-cancelled", stepIndex: 3 };
+    }
+    if (s.includes("DELAY")) {
+        return { label: "DELAYED", pillClass: "status-processing", stepIndex: 2 };
     }
     if (s.includes("DELIVERED")) {
         return { label: "DELIVERED", pillClass: "status-delivered", stepIndex: 4 };
@@ -520,13 +673,16 @@ function getStatusMeta(rawStatus = "PROCESSING") {
     if (s.includes("OUT FOR DELIVERY") || s.includes("OUT_FOR_DELIVERY")) {
         return { label: "OUT FOR DELIVERY", pillClass: "status-shipped", stepIndex: 3 };
     }
-    if (s.includes("SHIP") || s.includes("TRANSIT") || s.includes("DISPATCH")) {
+    if (s.includes("IN TRANSIT") || s.includes("IN_TRANSIT")) {
+        return { label: "IN TRANSIT", pillClass: "status-shipped", stepIndex: 2 };
+    }
+    if (s.includes("SHIP") || s.includes("DISPATCH")) {
         return { label: "SHIPPED", pillClass: "status-shipped", stepIndex: 2 };
     }
     if (s.includes("PACK") || s.includes("CONFIRM") || s.includes("READY")) {
         return { label: s, pillClass: "status-processing", stepIndex: 1 };
     }
-    return { label: s || "PROCESSING", pillClass: "status-processing", stepIndex: 0 };
+    return { label: s || "PLACED", pillClass: "status-processing", stepIndex: 0 };
 }
 
 function extractImageField(obj) {
@@ -713,12 +869,15 @@ function buildTrackingSteps(order, statusMeta) {
         : [];
     const findEvent = (keywords) =>
         customEvents.find((ev) => {
-            const text = `${ev.status || ""} ${ev.title || ""}`.toLowerCase();
+            const text = `${ev.status || ""} ${ev.title || ""} ${ev.description || ""}`.toLowerCase();
             return keywords.some((kw) => text.includes(kw));
         });
 
     if (statusMeta.stepIndex === -1) {
-        const cancelEv = findEvent(["cancel"]);
+        const cancelEv = findEvent(["cancel", "return", "refund"]);
+        const isReturn = String(order.status || "").includes("RETURN");
+        const isRefund = String(order.status || "").includes("REFUND");
+
         return [
             {
                 title: "Order Placed",
@@ -728,11 +887,19 @@ function buildTrackingSteps(order, statusMeta) {
                 icon: "ri-check-line"
             },
             {
-                title: "Order Cancelled",
-                desc: cancelEv?.message || order.cancelReason || "This order was cancelled.",
+                title: isRefund
+                    ? statusMeta.label
+                    : isReturn
+                    ? "Order Returned (RTO)"
+                    : "Order Cancelled",
+                desc:
+                    cancelEv?.description ||
+                    cancelEv?.message ||
+                    order.cancelReason ||
+                    (isReturn ? "Parcel was returned to Johar Horizons." : "This order was cancelled."),
                 date: formatDateTime(parseDateSafe(cancelEv?.timestamp || order.cancelledAt || updatedDate)),
-                state: "is-cancelled",
-                icon: "ri-close-line"
+                state: isRefund && statusMeta.label === "REFUND COMPLETED" ? "is-completed" : "is-cancelled",
+                icon: isRefund && statusMeta.label === "REFUND COMPLETED" ? "ri-check-line" : "ri-close-line"
             }
         ];
     }
@@ -741,14 +908,14 @@ function buildTrackingSteps(order, statusMeta) {
         {
             title: "Order Placed",
             defaultDesc: "Your order has been received by Johar Horizons.",
-            keywords: ["placed", "pending", "processing"],
+            keywords: ["placed", "pending", "processing", "order_created"],
             fallbackDate: formatDateTime(createdDate)
         },
         {
             title: "Confirmed & Packed",
             defaultDesc: "Seller has confirmed and packed your item(s).",
             keywords: ["confirm", "pack", "ready"],
-            fallbackDate: statusMeta.stepIndex >= 1 ? formatDateTime(parseDateSafe(order.packedAt)) : ""
+            fallbackDate: statusMeta.stepIndex >= 1 ? formatDateTime(parseDateSafe(order.packedAt || updatedDate)) : ""
         },
         {
             title: "Shipped",
@@ -756,13 +923,13 @@ function buildTrackingSteps(order, statusMeta) {
                 ? `Handed over to ${order.courier}.`
                 : "Package has left our fulfillment hub.",
             keywords: ["ship", "dispatch", "transit"],
-            fallbackDate: statusMeta.stepIndex >= 2 ? formatDateTime(parseDateSafe(order.shippedAt)) : ""
+            fallbackDate: statusMeta.stepIndex >= 2 ? formatDateTime(parseDateSafe(order.shippedAt || updatedDate)) : ""
         },
         {
             title: "Out for Delivery",
             defaultDesc: "Delivery partner is on the way to your address.",
             keywords: ["out for delivery", "out_for_delivery"],
-            fallbackDate: statusMeta.stepIndex >= 3 ? formatDateTime(parseDateSafe(order.outForDeliveryAt)) : ""
+            fallbackDate: statusMeta.stepIndex >= 3 ? formatDateTime(parseDateSafe(order.outForDeliveryAt || updatedDate)) : ""
         },
         {
             title: "Delivered",
@@ -791,8 +958,8 @@ function buildTrackingSteps(order, statusMeta) {
             ? formatDateTime(parseDateSafe(matched.timestamp))
             : step.fallbackDate;
         const desc =
-            matched?.message ||
             matched?.description ||
+            matched?.message ||
             (isDone || isCurrent ? step.defaultDesc : "Pending update");
 
         return {
@@ -806,18 +973,78 @@ function buildTrackingSteps(order, statusMeta) {
 }
 
 /* =========================================================
-   MY ORDERS LIST (ORIGINAL CARD + PRODUCT IMAGE)
+   MY ORDERS LIST (D1 ORDER WORKER + LEGACY FIRESTORE)
 ========================================================= */
+
+async function fetchD1OrdersList() {
+    if (!state.user) return [];
+    const token = await state.user.getIdToken();
+    const res = await fetch(`${ORDER_API_URL}/api/orders`, {
+        headers: {
+            Authorization: `Bearer ${token}`
+        }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+        throw new Error(data.message || "Could not load orders from Order API.");
+    }
+    return (data.orders || []).map((row) => normalizeD1Order(row));
+}
+
+async function fetchD1OrderDetail(orderId) {
+    if (!state.user) return null;
+    const token = await state.user.getIdToken();
+    const res = await fetch(`${ORDER_API_URL}/api/orders/${encodeURIComponent(orderId)}`, {
+        headers: {
+            Authorization: `Bearer ${token}`
+        }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success || !data.order) {
+        return null;
+    }
+    return normalizeD1Order(data.order, data);
+}
 
 async function renderUserOrders(uid) {
     const container = document.getElementById("realOrdersContainer");
     if (!container) return;
 
     try {
-        const snapshot = await getDocs(query(collection(db, "orders"), where("userId", "==", uid)));
-        updateBadgeCount("ordersCountBadge", snapshot.size);
+        const [d1Result, fsResult] = await Promise.allSettled([
+            fetchD1OrdersList(),
+            getDocs(query(collection(db, "orders"), where("userId", "==", uid)))
+        ]);
 
-        if (snapshot.empty) {
+        const d1Orders = d1Result.status === "fulfilled" ? d1Result.value : [];
+        if (d1Result.status === "rejected") {
+            console.warn("D1 orders fetch warning:", d1Result.reason);
+        }
+
+        const seenIds = new Set(d1Orders.map((o) => o.id));
+        const legacyOrders = [];
+
+        if (fsResult.status === "fulfilled") {
+            fsResult.value.forEach((orderDoc) => {
+                if (seenIds.has(orderDoc.id)) return;
+                const data = orderDoc.data();
+                const created = parseDateSafe(data.createdAt) || new Date();
+                legacyOrders.push({
+                    id: orderDoc.id,
+                    orderNumber: orderDoc.id.substring(0, 8).toUpperCase(),
+                    _source: "firestore",
+                    created,
+                    ...data
+                });
+            });
+        }
+
+        const orders = [...d1Orders, ...legacyOrders];
+        orders.sort((a, b) => b.created.getTime() - a.created.getTime());
+
+        updateBadgeCount("ordersCountBadge", orders.length);
+
+        if (!orders.length) {
             state.orders = [];
             container.innerHTML = `
                 <div class="empty-state glass-panel" style="grid-column: 1 / -1;">
@@ -828,15 +1055,6 @@ async function renderUserOrders(uid) {
                 </div>`;
             return;
         }
-
-        const orders = [];
-        snapshot.forEach((orderDoc) => {
-            const data = orderDoc.data();
-            const created = parseDateSafe(data.createdAt) || new Date();
-            orders.push({ id: orderDoc.id, created, ...data });
-        });
-
-        orders.sort((a, b) => b.created.getTime() - a.created.getTime());
 
         await Promise.all(orders.map((order) => hydrateOrderItems(order)));
         state.orders = orders;
@@ -852,12 +1070,12 @@ async function renderUserOrders(uid) {
                 const totalCount = Number(
                     order.itemsCount || items.reduce((sum, it) => sum + (it.qty || 1), 0) || 1
                 );
-                const shortId = order.id.substring(0, 8).toUpperCase();
+                const displayId = order.orderNumber || order.id.substring(0, 8).toUpperCase();
 
                 return `
                     <article class="glass-panel order-custom-card" data-order-id="${esc(order.id)}" role="button" tabindex="0">
                         <div class="order-custom-header">
-                            <span class="order-id-txt">#${esc(shortId)}</span>
+                            <span class="order-id-txt">#${esc(displayId)}</span>
                             <span class="order-status-pill ${statusMeta.pillClass}">${esc(statusMeta.label)}</span>
                         </div>
 
@@ -905,8 +1123,53 @@ async function renderUserOrders(uid) {
 }
 
 /* =========================================================
-   ORDER DETAIL & TRACKING PAGE
+   ORDER DETAIL, TRACKING & CUSTOMER CANCELLATION
 ========================================================= */
+
+async function cancelCustomerOrder(orderId) {
+    if (!state.user) return;
+    const reasonInput = prompt("Reason for cancelling this order (optional):", "Changed my mind");
+    if (reasonInput === null) return;
+
+    const btn = document.getElementById("cancelOrderBtn");
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="ri-loader-4-line ri-spin"></i> Cancelling...';
+    }
+
+    try {
+        const token = await state.user.getIdToken();
+        const res = await fetch(
+            `${ORDER_API_URL}/api/orders/${encodeURIComponent(orderId)}/cancel`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    reason: reasonInput.trim() || "Cancelled by customer"
+                })
+            }
+        );
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+            throw new Error(data.message || "Could not cancel order.");
+        }
+
+        showToast("Order cancelled successfully!");
+        await renderUserOrders(state.user.uid);
+        await renderOrderDetailView(orderId);
+    } catch (error) {
+        console.error("Order cancel error:", error);
+        showToast(error.message || "Could not cancel order.", true);
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="ri-close-circle-line"></i> Cancel Order';
+        }
+    }
+}
 
 async function renderOrderDetailView(orderId) {
     const container = document.getElementById("orderDetailContainer");
@@ -914,19 +1177,34 @@ async function renderOrderDetailView(orderId) {
     const statusPill = document.getElementById("trackOrderStatusPill");
     if (!container) return;
 
-    let order = state.orders.find((o) => o.id === orderId);
+    let order = state.orders.find((o) => o.id === orderId || o.orderNumber === orderId);
 
-    if (!order && state.user) {
+    // Fetch full D1 details (address + events + items) if this is a D1 order or not yet cached
+    if (state.user && (!order || (order._source === "d1" && !order._detailLoaded))) {
         container.innerHTML = `
             <div class="empty-state glass-panel">
                 <i class="ri-loader-4-line ri-spin empty-icon"></i>
                 <p>Loading order details...</p>
             </div>`;
         try {
-            const snap = await getDoc(doc(db, "orders", orderId));
-            if (snap.exists() && snap.data().userId === state.user.uid) {
-                const data = snap.data();
-                order = { id: snap.id, created: parseDateSafe(data.createdAt) || new Date(), ...data };
+            const d1Detail = await fetchD1OrderDetail(orderId);
+            if (d1Detail) {
+                order = d1Detail;
+                const idx = state.orders.findIndex((o) => o.id === d1Detail.id);
+                if (idx >= 0) state.orders[idx] = d1Detail;
+                else state.orders.unshift(d1Detail);
+            } else if (!order) {
+                const snap = await getDoc(doc(db, "orders", orderId));
+                if (snap.exists() && snap.data().userId === state.user.uid) {
+                    const data = snap.data();
+                    order = {
+                        id: snap.id,
+                        orderNumber: snap.id.substring(0, 8).toUpperCase(),
+                        _source: "firestore",
+                        created: parseDateSafe(data.createdAt) || new Date(),
+                        ...data
+                    };
+                }
             }
         } catch (err) {
             console.error("Single order fetch error:", err);
@@ -947,11 +1225,11 @@ async function renderOrderDetailView(orderId) {
     }
 
     const items = await hydrateOrderItems(order);
-    const shortId = order.id.substring(0, 8).toUpperCase();
+    const displayId = order.orderNumber || order.id.substring(0, 8).toUpperCase();
     const statusMeta = getStatusMeta(order.status);
     const steps = buildTrackingSteps(order, statusMeta);
 
-    if (heading) heading.textContent = `Order #${shortId}`;
+    if (heading) heading.textContent = `Order #${displayId}`;
     if (statusPill) {
         statusPill.textContent = statusMeta.label;
         statusPill.className = `order-status-pill ${statusMeta.pillClass}`;
@@ -990,9 +1268,18 @@ async function renderOrderDetailView(orderId) {
         <div class="od-card glass-panel">
             <div class="od-card-header">
                 <h3 class="od-card-title"><i class="ri-shopping-bag-3-line"></i> Product Details</h3>
-                <button type="button" class="od-copy-id" id="copyOrderIdBtn" title="Copy Order ID">
-                    #${esc(shortId)} <i class="ri-file-copy-line"></i>
-                </button>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    ${
+                        order.canCancel
+                            ? `<button type="button" class="btn btn-outline" id="cancelOrderBtn" style="padding:6px 12px;font-size:12px;border-color:#ff5c5c;color:#ff8080;">
+                                   <i class="ri-close-circle-line"></i> Cancel Order
+                               </button>`
+                            : ""
+                    }
+                    <button type="button" class="od-copy-id" id="copyOrderIdBtn" title="Copy Order ID">
+                        #${esc(displayId)} <i class="ri-file-copy-line"></i>
+                    </button>
+                </div>
             </div>
 
             <div class="od-items-list">
@@ -1111,7 +1398,7 @@ async function renderOrderDetailView(orderId) {
                         <strong>${esc(paymentMethod)}</strong>
                     </div>
                     <div class="od-summary-row od-total">
-                        <span>Total Paid</span>
+                        <span>Total</span>
                         <strong>₹${totalPrice.toLocaleString("en-IN")}</strong>
                     </div>
                 </div>
@@ -1119,9 +1406,13 @@ async function renderOrderDetailView(orderId) {
         </div>
     `;
 
+    document.getElementById("cancelOrderBtn")?.addEventListener("click", () => {
+        cancelCustomerOrder(order.id);
+    });
+
     document.getElementById("copyOrderIdBtn")?.addEventListener("click", async () => {
         try {
-            await navigator.clipboard.writeText(order.id);
+            await navigator.clipboard.writeText(displayId);
             showToast("Order ID copied!");
         } catch {
             showToast("Could not copy Order ID.", true);
