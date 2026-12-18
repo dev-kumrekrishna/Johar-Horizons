@@ -372,43 +372,52 @@ function renderProductDetails(p) {
 }
 
 function getColorVariants(product) {
+    const variants = new Map();
+
+    function addVariant(entry) {
+        const name = typeof entry === "string"
+            ? entry.trim()
+            : String(entry?.name || entry?.label || "").trim();
+
+        if (!name) return;
+
+        const key = name.toLowerCase();
+
+        const previous = variants.get(key) || {
+            name,
+            images: []
+        };
+
+        const images = Array.isArray(entry?.images)
+            ? entry.images
+                .filter(url => typeof url === "string" && url.trim())
+                .map(url => resolveStorageUrl(url))
+            : [];
+
+        previous.images = [
+            ...new Set([...previous.images, ...images])
+        ];
+
+        variants.set(key, previous);
+    }
+
     if (Array.isArray(product.colors)) {
-        return product.colors
-            .map((variant) => {
-                if (typeof variant === "string") {
-                    return {
-                        name: variant,
-                        images: getAllProductImages(product)
-                    };
-                }
-
-                return {
-                    name: String(variant.name || "").trim(),
-                    images: Array.isArray(variant.images)
-                        ? variant.images
-                            .filter(Boolean)
-                            .map((url) =>
-                                addCacheBust(resolveStorageUrl(url))
-                            )
-                        : []
-                };
-            })
-            .filter((variant) => variant.name);
+        product.colors.forEach(addVariant);
     }
 
-    // Legacy products compatibility
-    if (product.color) {
-        return String(product.color)
-            .split(",")
-            .map((name) => name.trim())
-            .filter(Boolean)
-            .map((name) => ({
-                name,
-                images: getAllProductImages(product)
-            }));
+    // Legacy products
+    if (!variants.size) {
+        const legacyColor =
+            typeof product.colors === "string" && product.colors.trim()
+                ? product.colors
+                : product.color;
+
+        if (typeof legacyColor === "string") {
+            legacyColor.split(",").forEach(addVariant);
+        }
     }
 
-    return [];
+    return [...variants.values()];
 }
 
 function renderGallery(product, name) {
@@ -463,30 +472,77 @@ function renderGallery(product, name) {
 
 
 function renderColorVariants(product, name) {
-    const colorBlock = document.getElementById("pdColorBlock");
+    const variants = getColorVariants(product);
 
-    // Old color-variant selector completely disabled
-    if (colorBlock) {
-        colorBlock.style.display = "none";
+    const block = document.getElementById("pdColorBlock");
+    const list = document.getElementById("pdColorList");
+    const label = document.getElementById("pdSelectedColorText");
+
+    list.innerHTML = "";
+
+    const hasChoices = variants.length > 1;
+
+    block.style.display = hasChoices ? "flex" : "none";
+
+    function selectColor(variant) {
+        selectedColor = variant?.name || null;
+
+        const images = variant?.images?.length
+            ? variant.images
+            : getAllProductImages(product);
+
+        selectedColorImage = images[0] || "";
+
+        label.textContent = hasChoices
+            ? `Selected: ${selectedColor}`
+            : "";
+
+        list.querySelectorAll(".pd-color-chip").forEach(button => {
+            const active = button.dataset.color === selectedColor;
+
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-pressed", String(active));
+        });
+
+        renderGallery({
+            ...product,
+            images,
+            image: images[0] || product.image || ""
+        }, name);
     }
 
-    const colorList = document.getElementById("pdColorList");
-    if (colorList) colorList.innerHTML = "";
+    if (hasChoices) {
+        variants.forEach(variant => {
+            const button = document.createElement("button");
 
-    const selectedColorLabel =
-        document.getElementById("pdSelectedColorText");
+            button.type = "button";
+            button.className = "pd-color-chip";
+            button.dataset.color = variant.name;
 
-    if (selectedColorLabel) {
-        selectedColorLabel.textContent = "";
+            if (variant.images.length) {
+                const img = document.createElement("img");
+
+                img.src = addCacheBust(variant.images[0]);
+                img.alt = variant.name;
+                img.onerror = () => img.remove();
+
+                button.appendChild(img);
+            }
+
+            const text = document.createElement("span");
+            text.textContent = variant.name;
+
+            button.appendChild(text);
+
+            button.addEventListener("click", () => {
+                selectColor(variant);
+            });
+
+            list.appendChild(button);
+        });
     }
 
-    // No color selection for batch products
-    selectedColor = null;
-
-    // Gallery belongs to the currently opened product
-    selectedColorImage = getPrimaryImage(product) || "";
-
-    renderGallery(product, name);
+    selectColor(variants[0]);
 }
 
 
@@ -954,22 +1010,24 @@ function bindPageInteractions() {
     });
 
     
+const getSelectedOptions = () => ({
+    color: selectedColor || null,
+    size: selectedSize || null,
+    image: selectedColorImage || getPrimaryImage(currentProduct) || "",
+    quantity: Math.max(1, Number(quantity || 1))
+});
+
 const handleAddCart = async () => {
     if (!currentProduct) return;
 
     if (window.addProductToCart) {
-        await window.addProductToCart(currentProduct.id, {
-            size: selectedSize,
-            image: getPrimaryImage(currentProduct),
-            quantity: quantity
-        });
+        await window.addProductToCart(
+            currentProduct.id,
+            getSelectedOptions()
+        );
     }
 };
 
-    document.getElementById("pdAddCartBtn")?.addEventListener("click", handleAddCart);
-    document.getElementById("pdMobileAddCart")?.addEventListener("click", handleAddCart);
-
-    
 const handleBuyNow = () => {
     if (!currentProduct) return;
 
@@ -977,11 +1035,7 @@ const handleBuyNow = () => {
         productId: currentProduct.id,
         name: currentProduct.name || currentProduct.title || "Product",
         price: Number(currentProduct.price ?? currentProduct.salePrice ?? 0),
-        quantity: Math.max(1, Number(quantity || 1)),
-        
-image: getPrimaryImage(currentProduct) || "",
-size: selectedSize || null
-
+        ...getSelectedOptions()
     };
 
     localStorage.setItem(
@@ -992,9 +1046,17 @@ size: selectedSize || null
     window.location.href = "checkout.html?mode=single";
 };
 
-document.getElementById("pdBuyNowBtn")?.addEventListener("click", handleBuyNow);
-document.getElementById("pdMobileBuyNow")?.addEventListener("click", handleBuyNow);
+document.getElementById("pdAddCartBtn")
+    ?.addEventListener("click", handleAddCart);
 
+document.getElementById("pdMobileAddCart")
+    ?.addEventListener("click", handleAddCart);
+
+document.getElementById("pdBuyNowBtn")
+    ?.addEventListener("click", handleBuyNow);
+
+document.getElementById("pdMobileBuyNow")
+    ?.addEventListener("click", handleBuyNow);
     document.getElementById("pdWishlistBtn")?.addEventListener("click", toggleDetailWishlist);
 
     document.getElementById("pdShareBtn")?.addEventListener("click", async () => {
@@ -1392,3 +1454,42 @@ async function processShiprocketOrder() {
         );
     }
 }
+
+// Horizontal mouse-wheel scrolling
+
+["similarProductsGrid", "alsoLikeGrid"].forEach(id => {
+    const slider = document.getElementById(id);
+
+    if (!slider) return;
+
+    slider.addEventListener("wheel", (e) => {
+        if (e.ctrlKey || e.shiftKey || e.metaKey) return;
+
+        // Preserve natural horizontal trackpad scrolling
+        if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+
+        const maxScroll = slider.scrollWidth - slider.clientWidth;
+        const delta = e.deltaY * (
+            e.deltaMode === 1 ? 16 :
+            e.deltaMode === 2 ? slider.clientWidth : 1
+        );
+
+        if (maxScroll <= 1) return;
+
+        const atStart = slider.scrollLeft <= 1;
+        const atEnd = slider.scrollLeft >= maxScroll - 1;
+
+        if ((delta < 0 && atStart) || (delta > 0 && atEnd)) {
+            return;
+        }
+
+        e.preventDefault();
+
+        slider.scrollBy({
+            left: delta,
+            behavior: "instant"
+        });
+
+    }, { passive: false });
+});
+

@@ -1366,6 +1366,14 @@ async function handleCheckout() {
 
                         <div>
                             <div class="jh-cart-name">${esc(item.name || "Product")}</div>
+                            ${item.color || item.size ? `
+    <div style="font-size: 0.78rem; color: var(--muted);">
+        ${[
+            item.color ? `Color: ${esc(item.color)}` : "",
+            item.size ? `Size: ${esc(item.size)}` : ""
+        ].filter(Boolean).join(" · ")}
+    </div>
+` : ""}
                             <div class="jh-cart-price">${formatPrice(price)}</div>
 
                             <div class="jh-qty">
@@ -1428,102 +1436,167 @@ async function handleCheckout() {
         }
     }
 
-    async function addProductToCart(productId) {
-        const user = auth?.currentUser;
+    async function addProductToCart(productId, options = {}) {
+    const user = auth?.currentUser;
 
-        if (!user) {
+    if (!user) {
+        window.showCustomPopup(
+            "Login Required",
+            "Please login or create an account to add products to your cart.",
+            POPUP_IMAGES.loginRequired,
+            "Login / Sign Up",
+            "auth.html"
+        );
+        return;
+    }
+
+    try {
+        const productSnap = await getDoc(
+            doc(db, "products", productId)
+        );
+
+        if (!productSnap.exists()) {
             window.showCustomPopup(
-                "Login Required",
-                "Please login or create an account to add products to your cart.",
-                POPUP_IMAGES.loginRequired,
-                "Login / Sign Up",
-                "auth.html"
+                "Product Not Found",
+                "This product could not be found in our store.",
+                POPUP_IMAGES.error,
+                "Okay"
             );
             return;
         }
 
-        try {
-            const productSnap = await getDoc(doc(db, "products", productId));
+        const product = productSnap.data();
 
-            if (!productSnap.exists()) {
-                window.showCustomPopup(
-                    "Product Not Found",
-                    "This product could not be found in our store.",
-                    POPUP_IMAGES.error,
-                    "Okay"
-                );
-                return;
-            }
-
-            const product = productSnap.data();
-
-            if (product.active === false) {
-                window.showCustomPopup(
-                    "Currently Unavailable",
-                    "This product is unavailable right now.",
-                    POPUP_IMAGES.error,
-                    "Okay"
-                );
-                return;
-            }
-
-            const stock =
-                product.stock === undefined || product.stock === null
-                    ? null
-                    : Number(product.stock);
-
-            if (stock !== null && stock <= 0) {
-                window.showCustomPopup(
-                    "Out of Stock",
-                    "This product is currently out of stock.",
-                    POPUP_IMAGES.error,
-                    "Okay"
-                );
-                return;
-            }
-
-            const ref = doc(db, "carts", user.uid, "items", productId);
-            const old = await getDoc(ref);
-
-            const oldQty = old.exists() ? Number(old.data().quantity || 0) : 0;
-            const newQty = oldQty + 1;
-
-            if (stock !== null && newQty > stock) {
-                window.showCustomPopup(
-                    "Stock Limit Reached",
-                    `Only ${stock} item(s) available right now.`,
-                    POPUP_IMAGES.error,
-                    "Okay"
-                );
-                return;
-            }
-
-            const image = getProductImage(product);
-
-            await setDoc(
-                ref,
-                {
-                    productId,
-                    name: product.name || product.title || "",
-                    price: Number(product.price ?? product.salePrice ?? 0),
-                    image: image || "",
-                    quantity: newQty,
-                    updatedAt: new Date()
-                },
-                { merge: true }
-            );
-
-            openCart();
-        } catch (error) {
-            console.error("[JH] Add to cart error:", error);
+        if (product.active === false) {
             window.showCustomPopup(
-                "Something Went Wrong",
-                "Could not add this product to your cart. Please try again.",
+                "Currently Unavailable",
+                "This product is unavailable right now.",
                 POPUP_IMAGES.error,
                 "Okay"
             );
+            return;
         }
+
+        const stock =
+            product.stock === undefined ||
+            product.stock === null ||
+            product.stock === ""
+                ? null
+                : Number(product.stock);
+
+        if (stock !== null && stock <= 0) {
+            window.showCustomPopup(
+                "Out of Stock",
+                "This product is currently out of stock.",
+                POPUP_IMAGES.error,
+                "Okay"
+            );
+            return;
+        }
+
+        // Selected product variants
+        const color = typeof options.color === "string"
+            ? options.color.trim() || null
+            : null;
+
+        const size = typeof options.size === "string"
+            ? options.size.trim() || null
+            : null;
+
+        const quantity = Number(options.quantity ?? 1);
+
+        if (!Number.isSafeInteger(quantity) || quantity < 1) {
+            throw new Error("Invalid cart quantity.");
+        }
+
+        // Separate cart entries for different colors and sizes
+        const lineId = color || size
+            ? "variant_" + encodeURIComponent(
+                JSON.stringify([productId, color, size])
+            )
+            : productId;
+
+        const ref = doc(
+            db,
+            "carts",
+            user.uid,
+            "items",
+            lineId
+        );
+
+        const old = await getDoc(ref);
+
+        const oldQty = old.exists()
+            ? Number(old.data().quantity || 0)
+            : 0;
+
+        const newQty = oldQty + quantity;
+
+        // Check total quantity across all variants
+        const otherUnits = currentItems.reduce((total, item) => {
+            if (
+                item.id !== lineId &&
+                (item.productId || item.id) === productId
+            ) {
+                return total + Number(item.quantity || 0);
+            }
+
+            return total;
+        }, 0);
+
+        if (stock !== null && newQty + otherUnits > stock) {
+            window.showCustomPopup(
+                "Stock Limit Reached",
+                `Only ${stock} item(s) available right now.`,
+                POPUP_IMAGES.error,
+                "Okay"
+            );
+            return;
+        }
+
+        // Prefer selected variant image
+        const image =
+            safeStorageUrl(options.image) ||
+            getProductImage(product) ||
+            "";
+
+        // Save to existing Firebase cart
+        await setDoc(
+            ref,
+            {
+                productId: productId,
+
+                name: product.name || product.title || "",
+
+                price: Number(
+                    product.price ?? product.salePrice ?? 0
+                ),
+
+                image: image,
+
+                color: color,
+                size: size,
+
+                quantity: newQty,
+
+                updatedAt: new Date()
+            },
+            { merge: true }
+        );
+
+        openCart();
+
+    } catch (error) {
+        console.error("[JH] Add to cart error:", error);
+
+        window.showCustomPopup(
+            "Something Went Wrong",
+            "Could not add this product to your cart. Please try again.",
+            POPUP_IMAGES.error,
+            "Okay"
+        );
     }
+}
 
     function bindCartButtons() {
         ensureCartDrawer();
